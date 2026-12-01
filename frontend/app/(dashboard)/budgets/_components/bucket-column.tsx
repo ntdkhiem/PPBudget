@@ -2,14 +2,12 @@ import type { ReactNode } from "react";
 import { formatCurrency } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/skeleton";
 import { BudgetCardSkeleton } from "./budget-card";
-import type { Bucket } from "./budget-data";
 
 interface BucketColumnProps {
-  bucket: Bucket;
   label: string;
-  goalPercent: number;
   /** Sum of the column's limits, in cents. */
   totalLimit: number;
+  totalSpent: number;
   /** 0 when no paycheck is set, which leaves the share blank. */
   paycheckCents: number;
   isLoading: boolean;
@@ -17,36 +15,38 @@ interface BucketColumnProps {
   isEmpty: boolean;
 }
 
-/**
- * One 50/30/20 column: its share of the paycheck against the goal, then its
- * budgets. Needs and Wants are off target above their goal, Savings below it.
- */
 export function BucketColumn({
-  bucket, label, goalPercent, totalLimit, paycheckCents, isLoading, children, isEmpty,
+  label, totalLimit, totalSpent, paycheckCents, isLoading, children, isEmpty,
 }: BucketColumnProps) {
-  const percent = paycheckCents > 0 ? Math.round((totalLimit / paycheckCents) * 100) : null;
-  const offTarget = percent !== null && (bucket === "savings" ? percent < goalPercent : percent > goalPercent);
+  const overBudget = totalSpent > totalLimit;
+  function paycheckShare(amount: number) {
+    return paycheckCents > 0 ? ` (${Math.round(amount / paycheckCents * 100)}%)` : "";
+  }
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex justify-between items-center bg-slate-50 dark:bg-slate-800/40 p-4 rounded-xl border border-slate-200 dark:border-slate-800/60">
-        <div>
-          <h2 className="text-lg font-bold text-slate-800 dark:text-slate-100">{label}</h2>
-          <p className="text-xs text-slate-500">Goal: {goalPercent}%</p>
-        </div>
-        <div className="text-right">
+      <div className="bg-slate-50 dark:bg-slate-800/40 p-4 rounded-xl border border-slate-200 dark:border-slate-800/60">
+        <h2 className="text-lg font-bold text-slate-800 dark:text-slate-100">{label}</h2>
+        <div className="mt-2">
           {isLoading ? (
-            <>
-              <Skeleton className="h-6 w-24 mb-1" />
-              <Skeleton className="h-3 w-8 ml-auto" />
-            </>
+            <div className="grid grid-cols-2 gap-2">
+              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-10 w-full" />
+            </div>
           ) : (
-            <>
-              <p className="text-lg font-bold text-slate-700 dark:text-slate-300">{formatCurrency(totalLimit)}</p>
-              <p className={`text-xs font-bold ${percent === null ? 'text-slate-400' : offTarget ? 'text-amber-500' : 'text-emerald-500'}`}>
-                {percent === null ? "—" : `${percent}%`}
-              </p>
-            </>
+            <dl className="grid grid-cols-2 gap-2 text-sm tabular-nums">
+              <div>
+                <dt className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-0.5">Actual</dt>
+                <dd className={overBudget ? "font-semibold text-red-600 dark:text-red-400" : "font-semibold"}>
+                  {formatCurrency(totalSpent)}{paycheckShare(totalSpent)}
+                  {overBudget && <span className="sr-only"> over budget</span>}
+                </dd>
+              </div>
+              <div className="text-right">
+                <dt className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-0.5">Allocated</dt>
+                <dd className="font-semibold">{formatCurrency(totalLimit)}{paycheckShare(totalLimit)}</dd>
+              </div>
+            </dl>
           )}
         </div>
       </div>

@@ -387,9 +387,8 @@ export function computeTrends(months: PlanningMonth[]): Trend[] {
       value: (m) => m.wants + m.unbucketed,
     },
     {
-      // Named for its base on purpose. This is take-home income, which is the
-      // correct basis for a 50/30/20-style rule but NOT for the "save 15% of
-      // income" retirement guidance, which is stated on gross pay.
+      // This cash-flow measure uses take-home income. The retirement
+      // contribution guidance uses gross pay.
       key: "savingsRate",
       label: "Savings rate (take-home)",
       upIsGood: true,

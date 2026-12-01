@@ -17,10 +17,10 @@ export interface BudgetCardData {
   periodType: string;
 }
 
-export const BUCKETS: { key: Bucket; label: string; goalPercent: number }[] = [
-  { key: "needs", label: "Needs", goalPercent: 50 },
-  { key: "wants", label: "Wants", goalPercent: 30 },
-  { key: "savings", label: "Savings", goalPercent: 20 },
+export const BUCKETS: { key: Bucket; label: string }[] = [
+  { key: "needs", label: "Needs" },
+  { key: "wants", label: "Wants" },
+  { key: "savings", label: "Savings" },
 ];
 
 /** Joins each budget to its category's name; budgets whose category is gone are dropped. */

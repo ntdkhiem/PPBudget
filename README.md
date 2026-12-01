@@ -11,7 +11,7 @@ It securely connects to your bank accounts, imports your transactions automatica
 - **Automated Bank Sync:** Integrates with SimpleFin to automatically pull transactions from your credit cards and bank accounts.
 - **Rules-Based Auto-Categorization:** Create powerful rules (e.g., *If description contains 'Uber', set category to 'Travel'*) that execute automatically during every import.
 - **Net Worth Tracking:** Records balance snapshots at every SimpleFin sync (~12 hours), anchoring investment accounts to their current market value. Manual accounts can be updated with the "Update balance" action to reflect their current state.
-- **Budgeting Engine:** Features a 3-column layout based on the Needs/Wants/Savings (50/30/20 strategy) to instantly track your spending velocity. It uses a "Phantom Budgets" architecture that natively supports future month projections without duplicating database rows.
+- **Budgeting Engine:** Set your own allocations for Needs, Wants, and Savings. Each column shows its allocated budget and actual spending as dollar amounts and shares of your expected paycheck. Actual spending turns red when it exceeds the allocation. Recurring budgets project into future months without duplicating database rows.
 - **Paycheck Calibration Tool:** Align your budgets and available funds with your actual paycheck schedules.
 - **Smart Subscription Tracking:** Detects recurring subscriptions and forecasts your upcoming bills.
 - **Linked Transactions:** Handle credit card payments or reimbursements by linking transactions so they don't skew your actual spending/income reports.

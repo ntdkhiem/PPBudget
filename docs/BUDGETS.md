@@ -1,4 +1,8 @@
-# Phantom Budgets Architecture
+# Budgets
+
+## Monthly column totals
+
+Needs, Wants, and Savings each show two totals for the selected month. Allocated budget adds up the category limits in the column. Actual spending adds up the spending recorded against those categories. Each amount includes its rounded percentage of the expected monthly paycheck when that paycheck is greater than zero. Actual spending turns red when it exceeds the column's allocation, even by one cent. Unbudgeted spending appears separately.
 
 ## Overview
 The "Phantom Budgets" architecture is a system designed to efficiently manage recurring budgets without needing to eagerly populate database records for all future months. It combines physical persistence for historical and current data with dynamic projection for future timelines.

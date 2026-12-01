@@ -208,7 +208,7 @@ export default function BudgetsPage() {
     <PageContainer>
       <PageHeader
         title="Budgets"
-        description={isFutureMonth ? "Viewing future projections. Return to the current month to make structural edits." : "Calibrate your budget to your paycheck with a 50/30/20 strategy."}
+        description={isFutureMonth ? "Viewing future projections. Return to the current month to make structural edits." : "Compare your monthly budget and spending as shares of your expected paycheck."}
       >
         <div className="flex items-center gap-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-1 shadow-sm mr-2">
           <Button variant="ghost" size="icon" aria-label="Previous month" onClick={prevMonth} className="h-8 w-8 text-slate-500 hover:text-slate-900 dark:text-slate-100"><ChevronLeft size={18}/></Button>
@@ -249,7 +249,7 @@ export default function BudgetsPage() {
                     </SelectTrigger>
                     <SelectContent>
                       {BUCKETS.map(b => (
-                        <SelectItem key={b.key} value={b.key}>{b.label} ({b.goalPercent}%)</SelectItem>
+                        <SelectItem key={b.key} value={b.key}>{b.label}</SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
@@ -497,15 +497,14 @@ export default function BudgetsPage() {
 
       {/* 3-Column Grid */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mt-8">
-        {BUCKETS.map(({ key, label, goalPercent }) => {
+        {BUCKETS.map(({ key, label }) => {
           const cards = sortByUsage(budgetCards.filter(c => c.bucket === key));
           return (
             <BucketColumn
               key={key}
-              bucket={key}
               label={label}
-              goalPercent={goalPercent}
               totalLimit={cards.reduce((acc, c) => acc + c.limit, 0)}
+              totalSpent={cards.reduce((acc, c) => acc + c.spent, 0)}
               paycheckCents={expectedPaycheckCents}
               isLoading={isLoading}
               isEmpty={cards.length === 0}
