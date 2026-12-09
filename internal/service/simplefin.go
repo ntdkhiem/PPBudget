@@ -945,7 +945,7 @@ func (s *Service) RunAutoSync(ctx context.Context) error {
 		}
 
 		// Calculate start date: 30 days ago
-		startDate := time.Now().Add(-30 * 24 * time.Hour).Format("2006-01-02")
+		startDate := time.Now().AddDate(0, 0, -30).Format("2006-01-02")
 
 		req := SimplefinExecuteRequest{
 			AccessURL:      config.AccessToken,

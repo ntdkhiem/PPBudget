@@ -10,7 +10,7 @@ func (r *Repository) SearchTransactions(ctx context.Context, userID string, quer
 	q := `
         SELECT 
             t.id, t.user_id, t.account_id, t.category_id, t.amount, t.date, t.budget_month, t.description, 
-            t.notes, t.is_reviewed, t.is_reconciled, t.subscription_id, a.simplefin_id as simplefin_account_id
+            t.notes, t.is_reviewed, t.is_reconciled, t.subscription_id, t.is_pending, t.awaiting_reimbursement, a.simplefin_id as simplefin_account_id
         FROM transactions t
         JOIN accounts a ON t.account_id = a.id
         WHERE t.user_id = $1 AND t.deleted_at IS NULL AND t.search_vector @@ websearch_to_tsquery('english', $2)
@@ -35,7 +35,7 @@ func (r *Repository) SearchTransactions(ctx context.Context, userID string, quer
 
 		err := rows.Scan(
 			&t.ID, &t.UserID, &t.AccountID, &catID, &amount, &t.Date, &t.BudgetMonth, &t.Description,
-			&notes, &t.IsReviewed, &t.IsReconciled, &subID, &sfAccountID,
+			&notes, &t.IsReviewed, &t.IsReconciled, &subID, &t.IsPending, &t.AwaitingReimbursement, &sfAccountID,
 		)
 		if err != nil {
 			return nil, err

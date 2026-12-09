@@ -190,7 +190,7 @@ func (r *Repository) ListTransactions(ctx context.Context, f domain.TransactionF
 	query := `
         SELECT 
             t.id, t.user_id, t.account_id, t.category_id, t.amount, t.date, t.budget_month, t.description, 
-            t.notes, t.is_reviewed, t.is_reconciled, t.subscription_id, t.is_pending,
+            t.notes, t.is_reviewed, t.is_reconciled, t.subscription_id, t.is_pending, t.awaiting_reimbursement,
             (t.amount
              - COALESCE(pays_for_agg.total_amount, 0)
              + COALESCE(paid_by_agg.total_amount, 0)
@@ -257,6 +257,9 @@ func (r *Repository) ListTransactions(ctx context.Context, f domain.TransactionF
 		argID += 2
 	}
 
+	if f.AwaitingReimbursement {
+		query += " AND t.awaiting_reimbursement"
+	}
 	if f.UnreviewedOnly {
 		query += " AND t.is_reviewed = false"
 	}
@@ -303,7 +306,7 @@ func (r *Repository) ListTransactions(ctx context.Context, f domain.TransactionF
         )
         SELECT
             p.id, p.user_id, p.account_id, p.category_id, p.amount, p.date, p.budget_month, p.description,
-            p.notes, p.is_reviewed, p.is_reconciled, p.subscription_id, p.is_pending,
+            p.notes, p.is_reviewed, p.is_reconciled, p.subscription_id, p.is_pending, p.awaiting_reimbursement,
             (db.balance - COALESCE((
                 SELECT SUM(x.amount)
                 FROM transactions x
@@ -342,7 +345,7 @@ func (r *Repository) ListTransactions(ctx context.Context, f domain.TransactionF
 
 		err := rows.Scan(
 			&t.ID, &t.UserID, &t.AccountID, &catID, &amount, &t.Date, &t.BudgetMonth, &t.Description,
-			&notes, &t.IsReviewed, &t.IsReconciled, &subID, &t.IsPending,
+			&notes, &t.IsReviewed, &t.IsReconciled, &subID, &t.IsPending, &t.AwaitingReimbursement,
 			&balance, &effectiveAmount, &paysForJson, &paidByJson,
 		)
 		if err != nil {
@@ -393,7 +396,7 @@ func (r *Repository) GetTransactionsByIDs(ctx context.Context, userID string, id
 const fullTransactionSelect = `
         SELECT
             t.id, t.user_id, t.account_id, t.category_id, t.amount, t.date, t.budget_month, t.description, 
-            t.notes, t.is_reviewed, t.is_reconciled, t.subscription_id, a.simplefin_id as simplefin_account_id,
+            t.notes, t.is_reviewed, t.is_reconciled, t.subscription_id, t.is_pending, t.awaiting_reimbursement, a.simplefin_id as simplefin_account_id,
             (t.amount 
              - COALESCE((SELECT SUM(amount) FROM transaction_links WHERE source_transaction_id = t.id), 0)
              + COALESCE((SELECT SUM(amount) FROM transaction_links WHERE target_transaction_id = t.id), 0)
@@ -445,7 +448,7 @@ func (r *Repository) queryFullTransactions(ctx context.Context, query string, ar
 
 		err := rows.Scan(
 			&t.ID, &t.UserID, &t.AccountID, &catID, &amount, &t.Date, &t.BudgetMonth, &t.Description,
-			&notes, &t.IsReviewed, &t.IsReconciled, &subID, &sfAccountID,
+			&notes, &t.IsReviewed, &t.IsReconciled, &subID, &t.IsPending, &t.AwaitingReimbursement, &sfAccountID,
 			&effectiveAmount, &paysForJson, &paidByJson,
 		)
 		if err != nil {
@@ -906,7 +909,7 @@ func (r *Repository) BulkUpdateTransactionsCategory(ctx context.Context, userID 
 	return err
 }
 
-func (r *Repository) UpdateTransaction(ctx context.Context, userID, id, accountID string, amount int64, date time.Time, description string, notes *string, categoryID *string, subscriptionID *string, paysFor []domain.TransactionLink, paidBy []domain.TransactionLink, budgetMonth domain.BudgetMonthChange) error {
+func (r *Repository) UpdateTransaction(ctx context.Context, userID, id, accountID string, amount int64, date time.Time, description string, notes *string, categoryID *string, subscriptionID *string, paysFor []domain.TransactionLink, paidBy []domain.TransactionLink, awaitingReimbursement *bool, budgetMonth domain.BudgetMonthChange) error {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -932,12 +935,12 @@ func (r *Repository) UpdateTransaction(ctx context.Context, userID, id, accountI
 
 	query := `
 		UPDATE transactions 
-		SET account_id = $1, amount = $2, date = $3, description = $4, notes = $5, category_id = $6, subscription_id = $7, updated_at = NOW()
+		SET account_id = $1, amount = $2, date = $3, description = $4, notes = $5, category_id = $6, subscription_id = $7, awaiting_reimbursement = COALESCE($10, awaiting_reimbursement), updated_at = NOW()
 		WHERE id = $8 AND user_id = $9 AND deleted_at IS NULL
 	`
-	tag, err := tx.Exec(ctx, query, accountID, amount, date, description, notes, categoryID, subscriptionID, id, userID)
+	tag, err := tx.Exec(ctx, query, accountID, amount, date, description, notes, categoryID, subscriptionID, id, userID, awaitingReimbursement)
 	if err != nil {
-		return err
+		return constraintError(err, "transaction")
 	}
 	if tag.RowsAffected() == 0 {
 		return apperrors.ErrNotFound
@@ -1215,7 +1218,7 @@ func (r *Repository) GetTransaction(ctx context.Context, userID, id string) (*do
 	q := `
 		SELECT t.id, t.user_id, t.account_id, t.category_id, t.amount, t.date, t.budget_month, t.description,
 		       t.is_reviewed, 
-		       t.is_reconciled, t.notes, t.subscription_id,
+		       t.is_reconciled, t.notes, t.subscription_id, t.is_pending, t.awaiting_reimbursement,
 		       a.simplefin_id as simplefin_account_id,
 		       (t.amount 
 		        - COALESCE(pays_for_agg.total_amount, 0)
@@ -1260,7 +1263,7 @@ func (r *Repository) GetTransaction(ctx context.Context, userID, id string) (*do
 	err := row.Scan(
 		&t.ID, &t.UserID, &t.AccountID, &catID, &amount, &t.Date, &t.BudgetMonth, &t.Description,
 		&t.IsReviewed, &t.IsReconciled,
-		&notes, &subID, &sfAccountID,
+		&notes, &subID, &t.IsPending, &t.AwaitingReimbursement, &sfAccountID,
 		&effectiveAmount, &paysForJSON, &paidByJSON,
 	)
 	if err != nil {

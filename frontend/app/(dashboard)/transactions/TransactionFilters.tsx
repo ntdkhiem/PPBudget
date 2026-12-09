@@ -7,6 +7,8 @@ import { Search, ListFilter, Wallet, ArrowRightLeft, ChevronDown, XCircle } from
 import { Category, Account } from "@/lib/api";
 
 interface TransactionFiltersProps {
+  owedOnly: boolean;
+  toggleOwedOnly: () => void;
   searchQuery: string;
   setSearchQuery: (q: string) => void;
   selectedCategories: string[];
@@ -22,6 +24,8 @@ interface TransactionFiltersProps {
 }
 
 export default function TransactionFilters({
+  owedOnly,
+  toggleOwedOnly,
   searchQuery,
   setSearchQuery,
   selectedCategories,
@@ -57,6 +61,10 @@ export default function TransactionFilters({
         <div className="hidden md:block w-px h-6 bg-slate-200 dark:bg-slate-800 mx-1"></div>
 
         <div className="flex w-full md:w-auto items-center gap-2 overflow-x-auto pb-1 md:pb-0 scrollbar-hide">
+          <Button type="button" size="sm" variant={owedOnly ? "default" : "outline"} aria-pressed={owedOnly}
+            title="Show outstanding reimbursements across all dates" onClick={toggleOwedOnly}>
+            Owed to me
+          </Button>
           
           <Popover>
             <PopoverTrigger asChild>

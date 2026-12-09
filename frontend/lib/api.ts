@@ -109,6 +109,7 @@ export interface Transaction {
   is_reviewed: boolean;
   /** Imported before it posted; the bank may still change its amount or date. */
   is_pending?: boolean;
+  awaiting_reimbursement?: boolean;
   running_balance?: number; // cents
   category_id?: string | null;
   effective_amount?: number;

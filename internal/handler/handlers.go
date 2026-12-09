@@ -93,19 +93,20 @@ func (h *Handler) ListTransactions(w http.ResponseWriter, r *http.Request) {
 	}
 
 	filter := domain.TransactionFilter{
-		DateBasis:      dateBasis,
-		Limit:          limit,
-		UserID:         userID,
-		AccountID:      accountID,
-		AccountIDs:     accountIDs,
-		CategoryIDs:    categoryIDs,
-		Type:           txnType,
-		CursorDate:     cursorDate,
-		CursorID:       cursorID,
-		UnreviewedOnly: unreviewedOnly,
-		StartDate:      startDate,
-		EndDate:        endDate,
-		Search:         search,
+		DateBasis:             dateBasis,
+		Limit:                 limit,
+		UserID:                userID,
+		AccountID:             accountID,
+		AccountIDs:            accountIDs,
+		CategoryIDs:           categoryIDs,
+		Type:                  txnType,
+		CursorDate:            cursorDate,
+		CursorID:              cursorID,
+		UnreviewedOnly:        unreviewedOnly,
+		AwaitingReimbursement: r.URL.Query().Get("awaiting_reimbursement") == "true",
+		StartDate:             startDate,
+		EndDate:               endDate,
+		Search:                search,
 	}
 
 	txns, err := h.svc.ListTransactions(r.Context(), filter)
@@ -1027,17 +1028,17 @@ func (h *Handler) UpdateTransaction(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var body struct {
-		AccountID      string                   `json:"account_id"`
-		Amount         int64                    `json:"amount"`
-		Date           string                   `json:"date"`
-		Description    string                   `json:"description"`
-		Notes          *string                  `json:"notes"`
-		CategoryID     *string                  `json:"category_id"`
-		SubscriptionID *string                  `json:"subscription_id"`
-		PaysFor        []domain.TransactionLink `json:"pays_for"`
-		PaidBy         []domain.TransactionLink `json:"paid_by"`
-		// Raw so an absent field can be told from a null one: absent leaves
-		// the month the transaction counts toward alone, null clears it.
+		AccountID             string                   `json:"account_id"`
+		Amount                int64                    `json:"amount"`
+		Date                  string                   `json:"date"`
+		Description           string                   `json:"description"`
+		Notes                 *string                  `json:"notes"`
+		CategoryID            *string                  `json:"category_id"`
+		SubscriptionID        *string                  `json:"subscription_id"`
+		PaysFor               []domain.TransactionLink `json:"pays_for"`
+		PaidBy                []domain.TransactionLink `json:"paid_by"`
+		AwaitingReimbursement *bool                    `json:"awaiting_reimbursement"`
+		// An absent month leaves it alone, null clears it.
 		BudgetMonth json.RawMessage `json:"budget_month"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
@@ -1057,7 +1058,7 @@ func (h *Handler) UpdateTransaction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err = h.svc.UpdateTransaction(r.Context(), userID, id, body.AccountID, body.Amount, date, body.Description, body.Notes, body.CategoryID, body.SubscriptionID, body.PaysFor, body.PaidBy, budgetMonth)
+	err = h.svc.UpdateTransaction(r.Context(), userID, id, body.AccountID, body.Amount, date, body.Description, body.Notes, body.CategoryID, body.SubscriptionID, body.PaysFor, body.PaidBy, body.AwaitingReimbursement, budgetMonth)
 	if err != nil {
 		if errors.Is(err, apperrors.ErrNotFound) {
 			writeError(w, http.StatusNotFound, "transaction not found")

@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import SharedExpenseFields from "./SharedExpenseFields";
 import { useTransactionSearch } from "@/hooks/useTransactionSearch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -257,7 +258,7 @@ function DateAndCountsToward({ txn }: { txn: Transaction }) {
             {[-1, 0, 1].map((o) => (
               <SelectItem key={o} value={String(o)}>{describe(o)}</SelectItem>
             ))}
-            <SelectItem value="other">Another month…</SelectItem>
+            <SelectItem value="other">Another monthâ€¦</SelectItem>
           </SelectContent>
         </Select>
       </div>
@@ -326,7 +327,7 @@ export default function EditTransactionDialog({
   transactions,
   onCreateRule,
 }: EditTransactionDialogProps) {
-  // Balance-only accounts don't track transactions, so they're excluded from the picker —
+  // Balance-only accounts don't track transactions, so they're excluded from the picker â€”
   // unless the transaction being edited is already (unexpectedly) on one, in which case we
   // keep it in the list so the select isn't left blank.
   const trackedAccounts = accounts?.filter(
@@ -375,14 +376,7 @@ export default function EditTransactionDialog({
                     <Label htmlFor="editDescription" className="text-slate-700 dark:text-slate-300 text-lg">Description</Label>
                     <Input id="editDescription" name="description" required defaultValue={selectedTxn.description} className="rounded-xl border-slate-200 dark:border-slate-700 focus:ring-indigo-500 h-14 text-lg" />
                   </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="editAmount" className="text-slate-700 dark:text-slate-300 text-lg">Amount ($)</Label>
-                    <Input id="editAmount" name="amount" type="number" step="0.01" required defaultValue={(selectedTxn.amount / 100).toFixed(2)} className="rounded-xl border-slate-200 dark:border-slate-700 focus:ring-indigo-500 h-14 text-lg" />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="editNotes" className="text-slate-700 dark:text-slate-300 text-lg">Notes (Optional)</Label>
-                    <Input id="editNotes" name="notes" defaultValue={selectedTxn.notes || ""} className="rounded-xl border-slate-200 dark:border-slate-700 focus:ring-indigo-500 h-14 text-lg" />
-                  </div>
+                  <SharedExpenseFields key={selectedTxn.id} txn={selectedTxn} />
                   <div className="space-y-2 md:col-span-1">
                     <Label htmlFor="editCategoryId" className="text-slate-700 dark:text-slate-300 text-lg">Category</Label>
                     <Select name="categoryId" defaultValue={selectedTxn.category_id || undefined}>

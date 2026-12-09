@@ -45,7 +45,7 @@ func TestBudgetMonthMovesSpendingNotTheLedgerIntegration(t *testing.T) {
 
 	// Categorise it and count it toward July, as the edit dialog does.
 	if err := repo.UpdateTransaction(ctx, userID, txnID, acct, -250_000, posted, "RENT - OAK APTS",
-		nil, &rent, nil, nil, nil, domain.BudgetMonthChange{Set: true, Month: &july}); err != nil {
+		nil, &rent, nil, nil, nil, nil, domain.BudgetMonthChange{Set: true, Month: &july}); err != nil {
 		t.Fatalf("UpdateTransaction: %v", err)
 	}
 
@@ -130,14 +130,14 @@ func TestBudgetMonthMovesSpendingNotTheLedgerIntegration(t *testing.T) {
 
 	// An edit that does not name the field leaves it; null clears it.
 	if err := repo.UpdateTransaction(ctx, userID, txnID, acct, -250_000, posted, "RENT",
-		nil, &rent, nil, nil, nil, domain.BudgetMonthChange{}); err != nil {
+		nil, &rent, nil, nil, nil, nil, domain.BudgetMonthChange{}); err != nil {
 		t.Fatalf("UpdateTransaction (unnamed): %v", err)
 	}
 	if got, _ := repo.GetTransaction(ctx, userID, txnID); got.BudgetMonth == nil {
 		t.Error("an edit that does not name the budget month should leave it")
 	}
 	if err := repo.UpdateTransaction(ctx, userID, txnID, acct, -250_000, posted, "RENT",
-		nil, &rent, nil, nil, nil, domain.BudgetMonthChange{Set: true}); err != nil {
+		nil, &rent, nil, nil, nil, nil, domain.BudgetMonthChange{Set: true}); err != nil {
 		t.Fatalf("UpdateTransaction (clear): %v", err)
 	}
 	if got, _ := repo.GetTransaction(ctx, userID, txnID); got.BudgetMonth != nil {

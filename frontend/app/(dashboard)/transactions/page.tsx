@@ -110,6 +110,7 @@ export default function TransactionsPage() {
   const [debouncedSearchQuery] = useDebounce(searchQuery, 300);
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
   const [selectedAccounts, setSelectedAccounts] = useState<string[]>([]);
+  const [owedOnly, setOwedOnly] = useState(false);
   const [selectedType, setSelectedType] = useState('All');
 
   useEffect(() => {
@@ -144,7 +145,7 @@ export default function TransactionsPage() {
   // one again. Deriving this, rather than clearing it in an effect, also
   // avoids one fetch with the new filters but the old cursor.
   const filterKey = JSON.stringify([
-    date?.from?.getTime(), date?.to?.getTime(), debouncedSearchQuery, selectedCategories, selectedAccounts, selectedType,
+    date?.from?.getTime(), date?.to?.getTime(), debouncedSearchQuery, selectedCategories, selectedAccounts, owedOnly, selectedType,
   ]);
   const cursorStack = pager.filterKey === filterKey ? pager.stack : [];
   const setCursorStack = (stack: { date: string; id: string }[]) => setPager({ filterKey, stack });
@@ -155,10 +156,11 @@ export default function TransactionsPage() {
     const params = new URLSearchParams();
     if (debouncedSearchQuery) {
       params.append("search", debouncedSearchQuery);
-    } else {
+    } else if (!owedOnly) {
       if (date?.from) params.append("start_date", format(date.from, "yyyy-MM-dd"));
       if (date?.to) params.append("end_date", format(date.to, "yyyy-MM-dd"));
     }
+    if (owedOnly) params.set("awaiting_reimbursement", "true");
     if (currentCursor) {
       params.append("cursor_date", currentCursor.date);
       params.append("cursor_id", currentCursor.id);
@@ -173,7 +175,7 @@ export default function TransactionsPage() {
       params.append("type", selectedType);
     }
     return params.toString();
-  }, [date, currentCursor, debouncedSearchQuery, selectedCategories, selectedAccounts, selectedType]);
+  }, [date, currentCursor, debouncedSearchQuery, selectedCategories, selectedAccounts, owedOnly, selectedType]);
 
   const { data: unreviewedTransactions } = useQuery<Transaction[]>({
     queryKey: ["unreviewed"],
@@ -220,12 +222,13 @@ export default function TransactionsPage() {
   };
 
   const clearFilters = () => {
+    setOwedOnly(false);
     setSearchQuery('');
     setSelectedCategories([]);
     setSelectedAccounts([]);
     setSelectedType('All');
   };
-  const hasActiveFilters = searchQuery.length > 0 || selectedCategories.length > 0 || selectedAccounts.length > 0 || selectedType !== 'All';
+  const hasActiveFilters = owedOnly || searchQuery.length > 0 || selectedCategories.length > 0 || selectedAccounts.length > 0 || selectedType !== 'All';
 
   const bulkDeleteMutation = useMutation({
     mutationFn: (ids: string[]) => apiFetch("/transactions/bulk/delete", {
@@ -393,6 +396,7 @@ export default function TransactionsPage() {
       subscription_id: formData.get("subscriptionId") === "none" ? null : formData.get("subscriptionId") || null,
       pays_for: paysFor, paid_by: paidBy,
       // Empty means its own month, which the server stores as none.
+      awaiting_reimbursement: formData.has("awaitingReimbursement") ? formData.get("awaitingReimbursement") === "true" : undefined,
       budget_month: formData.get("budgetMonth") || null,
     });
   };
@@ -455,6 +459,8 @@ export default function TransactionsPage() {
       </PageHeader>
 
       <TransactionFilters 
+        owedOnly={owedOnly}
+        toggleOwedOnly={() => setOwedOnly(value => !value)}
         searchQuery={searchQuery}
         setSearchQuery={setSearchQuery}
         selectedCategories={selectedCategories}
@@ -567,7 +573,7 @@ export default function TransactionsPage() {
         <div className="flex items-center justify-between px-6 py-4 border-t border-slate-200 dark:border-slate-700/60 dark:border-slate-800/60 bg-slate-50 dark:bg-slate-900/50">
           <p className="text-sm text-slate-500">
             {transactions?.length
-              ? `Showing ${cursorStack.length * PAGE_SIZE + 1}–${cursorStack.length * PAGE_SIZE + transactions.length}`
+              ? `Showing ${cursorStack.length * PAGE_SIZE + 1}â€“${cursorStack.length * PAGE_SIZE + transactions.length}`
               : "No transactions"}
           </p>
           <div className="flex items-center gap-2">

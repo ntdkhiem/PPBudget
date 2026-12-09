@@ -84,6 +84,9 @@ export const TransactionTableRow = memo(function TransactionTableRow({
               <Clock size={12} /> Pending
             </span>
           )}
+          {txn.awaiting_reimbursement && (
+            <span className="text-xs font-medium text-indigo-700 dark:text-indigo-300">Awaiting reimbursement</span>
+          )}
           {!txn.is_reviewed && (
             <span className="inline-flex items-center rounded-full bg-amber-100/80 dark:bg-amber-500/20 border border-amber-200 dark:border-amber-500/30 px-2.5 py-0.5 text-xs font-semibold text-amber-700 dark:text-amber-400">
               Needs Review

@@ -101,17 +101,18 @@ type Transaction struct {
 	// when that is not the month it posted -- rent paid a few days early.
 	// Nil means its own month. Spending by period follows it; the ledger and
 	// balances keep Date.
-	BudgetMonth        *time.Time        `json:"budget_month,omitempty"`
-	Description        string            `json:"description"`
-	Notes              *string           `json:"notes,omitempty"`
-	IsReviewed         bool              `json:"is_reviewed"`
-	IsReconciled       bool              `json:"is_reconciled"`
-	IsPending          bool              `json:"is_pending"` // imported before it posted; only ListTransactions fills it
-	SimplefinAccountID *string           `json:"simplefin_account_id,omitempty"`
-	SubscriptionID     *string           `json:"subscription_id,omitempty"`
-	PaysFor            []TransactionLink `json:"pays_for,omitempty"`
-	PaidBy             []TransactionLink `json:"paid_by,omitempty"`
-	EffectiveAmount    money.Money       `json:"effective_amount"`
+	BudgetMonth           *time.Time        `json:"budget_month,omitempty"`
+	Description           string            `json:"description"`
+	Notes                 *string           `json:"notes,omitempty"`
+	IsReviewed            bool              `json:"is_reviewed"`
+	IsReconciled          bool              `json:"is_reconciled"`
+	IsPending             bool              `json:"is_pending"`
+	AwaitingReimbursement bool              `json:"awaiting_reimbursement"`
+	SimplefinAccountID    *string           `json:"simplefin_account_id,omitempty"`
+	SubscriptionID        *string           `json:"subscription_id,omitempty"`
+	PaysFor               []TransactionLink `json:"pays_for,omitempty"`
+	PaidBy                []TransactionLink `json:"paid_by,omitempty"`
+	EffectiveAmount       money.Money       `json:"effective_amount"`
 }
 
 // TransactionRuleUpdate is the narrow set of fields the rules engine may

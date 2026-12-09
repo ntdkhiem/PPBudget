@@ -12,7 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Progress } from "@/components/ui/progress";
-import { format } from "date-fns";
+import { format, subDays } from "date-fns";
 import { PageContainer } from "@/components/page-container";
 
 // Types
@@ -42,11 +42,7 @@ export default function SimpleFinImporterWizard() {
   const [importPending, setImportPending] = useState(false);
   const [applyRules, setApplyRules] = useState(true);
   const [contentDedup, setContentDedup] = useState(true);
-  const [startDate, setStartDate] = useState<Date | undefined>(() => {
-    const d = new Date();
-    d.setMonth(d.getMonth() - 1);
-    return d;
-  });
+  const [startDate, setStartDate] = useState(() => subDays(new Date(), 30));
   const [autoSync, setAutoSync] = useState(false);
 
   // Step 4 State
@@ -240,7 +236,7 @@ export default function SimpleFinImporterWizard() {
         access_url: accessUrl,
         account_mapping: accountMapping,
         balance_only_accounts: Object.keys(balanceOnly).filter(id => balanceOnly[id] && accountMapping[id] !== "skip"),
-        start_date: startDate ? startDate.toISOString() : undefined,
+        start_date: format(startDate, "yyyy-MM-dd"),
         import_pending: importPending,
         apply_rules: applyRules,
         content_dedup: contentDedup,

@@ -193,11 +193,11 @@ func (s *Service) BulkUpdateTransactionsCategory(ctx context.Context, userID str
 	return s.repo.BulkUpdateTransactionsCategory(ctx, userID, ids, categoryID)
 }
 
-func (s *Service) UpdateTransaction(ctx context.Context, userID, id, accountID string, amount int64, date time.Time, description string, notes *string, categoryID *string, subscriptionID *string, paysFor []domain.TransactionLink, paidBy []domain.TransactionLink, budgetMonth domain.BudgetMonthChange) error {
+func (s *Service) UpdateTransaction(ctx context.Context, userID, id, accountID string, amount int64, date time.Time, description string, notes *string, categoryID *string, subscriptionID *string, paysFor []domain.TransactionLink, paidBy []domain.TransactionLink, awaitingReimbursement *bool, budgetMonth domain.BudgetMonthChange) error {
 	if budgetMonth.Set {
 		budgetMonth.Month = budgetMonthFor(date, budgetMonth.Month)
 	}
-	return s.repo.UpdateTransaction(ctx, userID, id, accountID, amount, date, description, notes, categoryID, subscriptionID, paysFor, paidBy, budgetMonth)
+	return s.repo.UpdateTransaction(ctx, userID, id, accountID, amount, date, description, notes, categoryID, subscriptionID, paysFor, paidBy, awaitingReimbursement, budgetMonth)
 }
 
 // Reports

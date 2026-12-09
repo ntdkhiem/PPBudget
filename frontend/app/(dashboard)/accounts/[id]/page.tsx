@@ -167,6 +167,7 @@ export default function AccountDetailPage() {
       pays_for: paysFor,
       paid_by: paidBy,
       // Empty means its own month, which the server stores as none.
+      awaiting_reimbursement: formData.has("awaitingReimbursement") ? formData.get("awaitingReimbursement") === "true" : undefined,
       budget_month: formData.get("budgetMonth") || null,
     });
   };
@@ -193,7 +194,7 @@ export default function AccountDetailPage() {
   const accountsLoaded = accounts !== undefined;
   const account = accounts?.find(a => a.id === accountId);
   const accountName = account?.name;
-  // Unknown while accounts haven't loaded yet — treat as "not balance-only" for loading purposes,
+  // Unknown while accounts haven't loaded yet â€” treat as "not balance-only" for loading purposes,
   // but don't render the real transactions UI until we know for sure (avoids a flash).
   const isBalanceOnly = accountsLoaded && !!account?.balance_only;
   const showTransactionsUI = !accountsLoaded || !isBalanceOnly;

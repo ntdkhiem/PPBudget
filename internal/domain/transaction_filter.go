@@ -9,16 +9,17 @@ const (
 )
 
 type TransactionFilter struct {
-	UserID         string
-	AccountID      string
-	AccountIDs     []string
-	CategoryIDs    []string
-	Type           string
-	CursorDate     *time.Time
-	CursorID       *string
-	UnreviewedOnly bool
-	StartDate      *time.Time
-	EndDate        *time.Time
+	UserID                string
+	AccountID             string
+	AccountIDs            []string
+	CategoryIDs           []string
+	Type                  string
+	CursorDate            *time.Time
+	CursorID              *string
+	UnreviewedOnly        bool
+	AwaitingReimbursement bool
+	StartDate             *time.Time
+	EndDate               *time.Time
 	// DateBasis says which date StartDate and EndDate bound: the posted date
 	// (the default, "" or DateBasisPosted) or the month the transaction counts
 	// toward (DateBasisBudget). Ordering and paging always follow the posted
