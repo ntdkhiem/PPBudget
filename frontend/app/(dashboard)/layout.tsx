@@ -13,16 +13,17 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { ImportStatusIndicator } from "@/components/import-status-indicator";
 import { Sheet, SheetContent, SheetTrigger, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
+import { activeNavHref } from "@/lib/active-nav";
 
 interface SidebarContentProps {
-  pathname: string;
+  activeHref?: string;
   date: any;
   setDate: any;
   handleLogout: () => void;
   navItems: Array<{ href: string; label: string; icon: any }>;
 }
 
-const SidebarContent = ({ pathname, date, setDate, handleLogout, navItems }: SidebarContentProps) => (
+const SidebarContent = ({ activeHref, date, setDate, handleLogout, navItems }: SidebarContentProps) => (
   <div className="flex flex-col h-full bg-white dark:bg-slate-900/80 backdrop-blur-xl border-r border-slate-200 dark:border-slate-800 p-4 shadow-sm">
     <div className="flex items-center gap-3 mb-6 pl-2">
       <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white font-bold text-lg shadow-lg shadow-indigo-500/30">
@@ -42,18 +43,13 @@ const SidebarContent = ({ pathname, date, setDate, handleLogout, navItems }: Sid
 
     <nav className="flex flex-col gap-2 flex-1 overflow-y-auto pr-2">
       {navItems.map((item) => {
-        // Wealth Strategy owns a subtree (/wealth/cash, /wealth/profile, ...),
-        // so an exact match would leave the sidebar unhighlighted on every page
-        // but the index. "/" is excluded from the prefix test for the obvious
-        // reason that it prefixes everything.
-        const isActive =
-          pathname === item.href ||
-          (item.href !== "/" && pathname.startsWith(`${item.href}/`));
+        const isActive = item.href === activeHref;
         const Icon = item.icon;
         return (
           <Link
             key={item.href}
             href={item.href}
+            aria-current={isActive ? "page" : undefined}
             className="relative px-4 py-3 rounded-xl transition-all duration-200 group flex items-center gap-3 text-sm font-medium"
           >
             {isActive && (
@@ -138,6 +134,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
   ];
 
   if (!isAuthed) return null;
+  const activeHref = activeNavHref(pathname, navItems);
 
   return (
     <div className="flex flex-col md:flex-row min-h-screen bg-slate-50 dark:bg-slate-950 font-sans">
@@ -160,7 +157,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
           </SheetTrigger>
           <SheetContent side="left" className="w-72 p-0 border-none">
              <SheetTitle className="sr-only">Navigation Menu</SheetTitle>
-             <SidebarContent pathname={pathname} date={date} setDate={setDate} handleLogout={handleLogout} navItems={navItems} />
+             <SidebarContent activeHref={activeHref} date={date} setDate={setDate} handleLogout={handleLogout} navItems={navItems} />
           </SheetContent>
         </Sheet>
         </div>
@@ -168,7 +165,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
 
       {/* Desktop Sidebar */}
       <aside className="hidden md:flex w-64 flex-col fixed inset-y-0 z-40">
-        <SidebarContent pathname={pathname} date={date} setDate={setDate} handleLogout={handleLogout} navItems={navItems} />
+        <SidebarContent activeHref={activeHref} date={date} setDate={setDate} handleLogout={handleLogout} navItems={navItems} />
       </aside>
 
       {/* Main Content Area */}
