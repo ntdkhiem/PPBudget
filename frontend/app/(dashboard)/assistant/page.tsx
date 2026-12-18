@@ -11,16 +11,17 @@ import { Textarea } from "@/components/ui/textarea";
 import { providerNames, type Provider, useAdminRole, useAssistantSettings } from "@/hooks/useAssistant";
 import { apiFetch, getStoredToken } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { ReportPicker, ReportTable, useReportAttachment } from "./report-picker";
 
 interface Conversation { id: string; title: string; provider: Provider }
-interface Message { role: "user" | "assistant"; content: string }
+interface Message { role: "user" | "assistant"; content: string; source?: string }
 interface Reply { conversation_id: string; reply: string }
 
 const examples = [
-  "Help me build a budget from my take-home pay.",
-  "What numbers do I need to forecast my cash flow?",
-  "Compare two savings plans with me.",
-];
+  ["spending", "Where did my spending change most this month?"],
+  ["budget", "Which budgets am I over, and by how much?"],
+  ["cashflow", "How has my cash flow changed over six months?"],
+] as const;
 
 export default function AssistantPage() {
   const role = useAdminRole();
@@ -39,6 +40,7 @@ function Chat() {
   const log = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const settings = useAssistantSettings();
+  const attachment = useReportAttachment(settings.data?.provider);
   const conversations = useQuery({
     queryKey: ["assistant", "conversations"],
     queryFn: () => apiFetch<Conversation[]>("/assistant/conversations", {}, getStoredToken()),
@@ -53,13 +55,14 @@ function Chat() {
   const send = useMutation({
     mutationFn: (message: string) => apiFetch<Reply>("/assistant/chat", {
       method: "POST", body: JSON.stringify({
-        conversation_id: id, message, provider: settings.data?.provider, model: settings.data?.model,
+        conversation_id: id, message, provider: settings.data?.provider, model: settings.data?.model, report: attachment.payload,
       }),
     }, getStoredToken()),
     onSuccess: (response, message) => {
       client.setQueryData(["assistant", "messages", response.conversation_id], [
-        ...(history.data ?? []), { role: "user", content: message }, { role: "assistant", content: response.reply },
+        ...(history.data ?? []), { role: "user", content: message }, { role: "assistant", content: response.reply, source: attachment.report?.source },
       ]);
+      attachment.select();
       setId(response.conversation_id);
       setDraft("");
     },
@@ -72,6 +75,7 @@ function Chat() {
     mutationFn: (key: string) => apiFetch(`/assistant/conversations/${key}`, { method: "DELETE" }, getStoredToken()),
     onSuccess: (_, key) => {
       if (id === key) {
+        attachment.select();
         setId("");
         setDraft("");
       }
@@ -82,7 +86,7 @@ function Chat() {
   });
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
-  }, [id, history.data, send.isPending]);
+  }, [id, history.data, send.isPending, attachment.report]);
 
   const prefs = settings.data;
   const thread = conversations.data?.find(item => item.id === id);
@@ -90,7 +94,7 @@ function Chat() {
   const draftChanged = draft && draftProvider !== prefs?.provider;
   const ready = prefs?.enabled && prefs.configured && prefs.limit_micros > 0;
   const busy = send.isPending || remove.isPending;
-  const canSend = ready && !busy && !draftChanged && !differentProvider &&
+  const canSend = ready && attachment.ready && !busy && !draftChanged && !differentProvider &&
     (!id || (thread && history.isSuccess)) && draft.trim().length > 0;
 
   function edit(text: string) {
@@ -99,6 +103,7 @@ function Chat() {
   }
 
   function select(key: string) {
+    attachment.select();
     setId(key);
     setDraft("");
     send.reset();
@@ -106,7 +111,7 @@ function Chat() {
 
   return (
     <div className="mx-auto max-w-6xl">
-      <PageHeader title="Financial Assistant" description="Discuss a plan using the numbers you share in chat." />
+      <PageHeader title="Financial Assistant" description="Ask a question or attach a read-only report from PPBudget." />
       <div className="grid overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm md:grid-cols-[14rem_minmax(0,1fr)] dark:border-slate-800 dark:bg-slate-900">
         <aside className="min-w-0 space-y-3 border-b bg-slate-50 p-4 md:border-r md:border-b-0 dark:bg-slate-950/40">
           <Button variant="outline" className="w-full" disabled={busy} onClick={() => select("")}><Plus /> New chat</Button>
@@ -128,16 +133,16 @@ function Chat() {
             ))}
           </div>
         </aside>
-        <section className="flex h-[65dvh] min-h-96 min-w-0 flex-col md:h-[72dvh]">
+        <section className="flex h-[65dvh] min-h-[30rem] min-w-0 flex-col md:h-[72dvh]">
           <div ref={log} role="log" aria-label="Chat messages" className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5 sm:p-8">
-            {!id && !send.isPending && (
+            {!id && !send.isPending && !attachment.tool && (
               <div className="mx-auto flex min-h-full max-w-md flex-col items-center justify-center gap-4 text-center">
                 <MessagesSquare className="size-9 text-indigo-500" />
                 <h2 className="text-xl font-semibold">What would you like to work through?</h2>
-                <p className="text-sm text-slate-500 dark:text-slate-400">I can see this conversation only. Your accounts, budgets and transactions are private.</p>
-                {ready && examples.map(example => (
-                  <Button key={example} variant="outline" className="h-auto w-full whitespace-normal py-3"
-                    onClick={() => { edit(example); composer.current?.focus(); }}>{example}</Button>
+                <p className="text-sm text-slate-500 dark:text-slate-400">Choose a question to preview its report. Nothing goes to the assistant until you send.</p>
+                {ready && examples.map(([tool, example]) => (
+                  <Button key={tool} variant="outline" className="h-auto w-full whitespace-normal py-3"
+                    onClick={() => { edit(example); attachment.select(tool); composer.current?.focus(); }}>{example}</Button>
                 ))}
               </div>
             )}
@@ -146,6 +151,7 @@ function Chat() {
             {history.data?.map((message, index) => (
               <ChatMessage key={index} {...message} />
             ))}
+            {ready && !differentProvider && attachment.report && !send.isPending && <ReportTable report={attachment.report} />}
             {send.isPending && (
               <>
                 <ChatMessage role="user" content={send.variables} />
@@ -157,7 +163,7 @@ function Chat() {
               </>
             )}
           </div>
-          <div className="space-y-2 border-t p-4 text-sm">
+          <div className="max-h-[85%] space-y-2 overflow-y-auto border-t p-4 text-sm">
             {send.isError && (
               <p role="alert" className="text-rose-700 dark:text-rose-300">{send.error.message}</p>
             )}
@@ -165,6 +171,8 @@ function Chat() {
               settings.isLoading ? <p>Loading preferences…</p> : differentProvider ? (
                 <p>This chat stays with {providerNames[thread.provider]}. Switch back in Settings to continue or start a new chat.</p>
               ) : ready ? (
+                <>
+                <ReportPicker attachment={attachment} draft={draft} disabled={busy} />
                 <form className="flex items-end gap-2" onSubmit={event => {
                   event.preventDefault();
                   if (canSend) send.mutate(draft.trim());
@@ -180,6 +188,7 @@ function Chat() {
                     }} />
                   <Button size="icon-lg" type="submit" disabled={!canSend} aria-label="Send message"><ArrowUp /></Button>
                 </form>
+                </>
               ) : <p>Open Settings to connect and enable the assistant.</p>}
             {draftChanged && ready && <p role="alert">The provider changed while you were typing. Clear the draft or switch back before sending.</p>}
             <div className="flex flex-wrap justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
@@ -197,12 +206,13 @@ function Chat() {
   );
 }
 
-function ChatMessage({ role, content }: Message) {
+function ChatMessage({ role, content, source }: Message) {
   return (
     <div className={cn("w-fit max-w-full whitespace-pre-wrap wrap-anywhere text-sm leading-6",
       role === "user" && "ml-auto max-w-[90%] rounded-2xl bg-indigo-600 px-4 py-3 text-white")}>
       <span className="sr-only">{role === "user" ? "You" : "Assistant"} </span>
       {content}
+      {source && <p className="mt-2 border-t pt-2 text-xs font-medium text-slate-500 dark:text-slate-400">Source · {source}</p>}
     </div>
   );
 }

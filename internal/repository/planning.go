@@ -58,13 +58,17 @@ func (r *Repository) GetPlanningBaseline(ctx context.Context, userID string, mon
 // one_time budgets are excluded from that carry-forward since they describe a
 // single month only.
 func (r *Repository) planningCashflow(ctx context.Context, userID string, months int) (map[string]*domain.PlanningMonth, []string, error) {
+	return monthlyCashflow(ctx, r.pool, userID, months, nil)
+}
+
+func monthlyCashflow(ctx context.Context, db rowQuerier, userID string, months int, through *time.Time) (map[string]*domain.PlanningMonth, []string, error) {
 	query := `
 		WITH months AS (
 			SELECT date_trunc('month', d)::date AS month_start,
 			       (date_trunc('month', d) + INTERVAL '1 month - 1 day')::date AS month_end
 			FROM generate_series(
-				date_trunc('month', CURRENT_DATE) - (($2::int - 1) * INTERVAL '1 month'),
-				date_trunc('month', CURRENT_DATE),
+				date_trunc('month', COALESCE($3::date,CURRENT_DATE)) - (($2::int - 1) * INTERVAL '1 month'),
+				date_trunc('month', COALESCE($3::date,CURRENT_DATE)),
 				'1 month'::interval
 			) d
 		),
@@ -116,7 +120,7 @@ func (r *Repository) planningCashflow(ctx context.Context, userID string, months
 		ORDER BY m.month_start ASC
 	`
 
-	rows, err := r.pool.Query(ctx, query, userID, months)
+	rows, err := db.Query(ctx, query, userID, months, through)
 	if err != nil {
 		return nil, nil, err
 	}

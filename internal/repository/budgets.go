@@ -190,7 +190,14 @@ func roundDiv(a, b int64) int64 {
 func (r *Repository) GetBudgetsSummary(ctx context.Context, userID string, targetMonth, today time.Time) ([]domain.BudgetSummary, error) {
 	targetMonthStart, targetMonthEnd := budgetMonthBounds(targetMonth)
 	budgetTemplateMonth := r.resolveBudgetMonth(ctx, userID, targetMonthStart, today)
+	return budgetSummary(ctx, r.pool, userID, targetMonthStart, targetMonthEnd, budgetTemplateMonth, today)
+}
 
+type rowQuerier interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}
+
+func budgetSummary(ctx context.Context, db rowQuerier, userID string, targetMonthStart, targetMonthEnd, budgetTemplateMonth, today time.Time) ([]domain.BudgetSummary, error) {
 	query := `
 		WITH ` + effectiveTransactionsCTE + `,
 		budget_spent AS (
@@ -213,7 +220,7 @@ func (r *Repository) GetBudgetsSummary(ctx context.Context, userID string, targe
 		  AND ($2::date = $3::date OR b.period_type != 'one_time')
 		ORDER BY b.start_date DESC
 	`
-	rows, err := r.pool.Query(ctx, query, userID, budgetTemplateMonth, targetMonthStart, targetMonthEnd)
+	rows, err := db.Query(ctx, query, userID, budgetTemplateMonth, targetMonthStart, targetMonthEnd)
 	if err != nil {
 		return nil, err
 	}
@@ -247,7 +254,10 @@ func (r *Repository) GetBudgetsSummary(ctx context.Context, userID string, targe
 func (r *Repository) GetUnbudgetedSpending(ctx context.Context, userID string, targetMonth, today time.Time) ([]domain.CategorySpend, error) {
 	targetMonthStart, targetMonthEnd := budgetMonthBounds(targetMonth)
 	budgetTemplateMonth := r.resolveBudgetMonth(ctx, userID, targetMonthStart, today)
+	return unbudgetedSpending(ctx, r.pool, userID, targetMonthStart, targetMonthEnd, budgetTemplateMonth)
+}
 
+func unbudgetedSpending(ctx context.Context, db rowQuerier, userID string, targetMonthStart, targetMonthEnd, budgetTemplateMonth time.Time) ([]domain.CategorySpend, error) {
 	// A category nets refunds against spending, as a budget does. Uncategorized
 	// counts outflows only: its inflows are mostly paychecks, which would
 	// otherwise cancel out real spending.
@@ -269,7 +279,7 @@ func (r *Repository) GetUnbudgetedSpending(ctx context.Context, userID string, t
 		HAVING -SUM(CASE WHEN t.category_id IS NULL THEN LEAST(t.eff_amount, 0) ELSE t.eff_amount END) > 0
 		ORDER BY spent DESC, 2
 	`
-	rows, err := r.pool.Query(ctx, query, userID, budgetTemplateMonth, targetMonthStart, targetMonthEnd)
+	rows, err := db.Query(ctx, query, userID, budgetTemplateMonth, targetMonthStart, targetMonthEnd)
 	if err != nil {
 		return nil, err
 	}

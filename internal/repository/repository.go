@@ -996,6 +996,10 @@ func (r *Repository) UpdateTransaction(ctx context.Context, userID, id, accountI
 // Reports
 
 func (r *Repository) GetNetWorthTrend(ctx context.Context, userID string, startDate, endDate time.Time) ([]domain.NetWorthPoint, error) {
+	return netWorthTrend(ctx, r.pool, userID, startDate, endDate)
+}
+
+func netWorthTrend(ctx context.Context, db rowQuerier, userID string, startDate, endDate time.Time) ([]domain.NetWorthPoint, error) {
 	query := `
 		WITH dates AS (
 			SELECT (date_trunc('month', d) + INTERVAL '1 month - 1 day')::date AS end_of_month
@@ -1018,7 +1022,7 @@ func (r *Repository) GetNetWorthTrend(ctx context.Context, userID string, startD
 		GROUP BY month
 		ORDER BY month ASC
 	`
-	rows, err := r.pool.Query(ctx, query, userID, startDate, endDate)
+	rows, err := db.Query(ctx, query, userID, startDate, endDate)
 	if err != nil {
 		return nil, err
 	}
@@ -1037,7 +1041,7 @@ func (r *Repository) GetNetWorthTrend(ctx context.Context, userID string, startD
 		p.NetWorth = money.Money(assets + liabilities)
 		points = append(points, p)
 	}
-	return points, nil
+	return points, rows.Err()
 }
 
 func (r *Repository) GetSpendingByCategory(ctx context.Context, userID string, startDate, endDate time.Time) ([]domain.CategorySpend, error) {

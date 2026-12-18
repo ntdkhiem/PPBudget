@@ -81,15 +81,21 @@ func (r *Repository) Conversations(ctx context.Context, user string) ([]Conversa
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[Conversation])
 }
 
-func (r *Repository) ConversationMessages(ctx context.Context, user, id string) ([]ai.Message, error) {
+type ConversationMessage struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
+	Source  string `json:"source,omitempty"`
+}
+
+func (r *Repository) ConversationMessages(ctx context.Context, user, id string) ([]ConversationMessage, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT m.role,m.content FROM ai_messages m
+		SELECT m.role,m.content,m.source FROM ai_messages m
 		JOIN ai_conversations c ON c.id=m.conversation_id
 		WHERE c.user_id=$1 AND c.id=$2 ORDER BY m.id`, user, id)
 	if err != nil {
 		return nil, err
 	}
-	messages, err := pgx.CollectRows(rows, pgx.RowToStructByPos[ai.Message])
+	messages, err := pgx.CollectRows(rows, pgx.RowToStructByPos[ConversationMessage])
 	if err == nil && len(messages) == 0 {
 		return nil, apperrors.ErrNotFound
 	}
@@ -224,8 +230,8 @@ func (r *Repository) FinishChat(ctx context.Context, user, id, request, question
 				return nil
 			}
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO ai_messages (conversation_id,role,content)
-			VALUES ($1,'user',$2),($1,'assistant',$3)`, id, question, result.Text)
+		_, err = tx.Exec(ctx, `INSERT INTO ai_messages (conversation_id,role,content,source)
+			VALUES ($1,'user',$2,''),($1,'assistant',$3,$4)`, id, question, result.Text, result.Source)
 		return err
 	})
 	if err == nil && deleted {

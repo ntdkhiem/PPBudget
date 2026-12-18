@@ -181,7 +181,7 @@ In **Settings → User Invitations**, send an invitation to the approved email. 
 
 ### Financial Assistant
 
-Administrators can choose **Ollama**, **Groq**, or **OpenAI** in **Settings → Financial Assistant**. Restart the Go API to apply migrations 0038 and 0039 and load the repository root `.env`. Keep keys on the server. Deploy the updated frontend and API together and retire older API instances before enabling local chat. Migration 0039 keeps existing conversations, usage, and enabled accounts on OpenAI.
+Administrators can choose **Ollama**, **Groq**, or **OpenAI** in **Settings → Financial Assistant**. Restart the Go API to apply migrations through 0040 and load the repository root `.env`. Keep keys on the server. Deploy the updated frontend and API together and retire older API instances before enabling local chat. Migration 0039 keeps existing conversations, usage, and enabled accounts on OpenAI.
 
 #### Local chat with Ollama
 
@@ -210,9 +210,26 @@ The API connects to Ollama directly. Loopback addresses and Docker Desktop's `ho
 
 `AI_PROVIDER` sets the initial choice for administrators without saved preferences. If unset, the initial selection uses OpenAI when its key exists, then Groq when its key exists, otherwise Ollama. Changing this default never changes a saved choice. **Test connection** checks model metadata without sending messages, generating an answer, or verifying credits. Enabling a cloud provider requires confirmation. If a provider fails or its key is removed, requests stop without switching providers.
 
+#### Read-only reports
+
+Choose a starter question or use **Attach report** in the assistant. Typing a question can suggest a report. Select it to load a preview from PPBudget. Choose the month, check the table, and send your question. A cloud provider requires a separate confirmation for each attachment. You can remove a report before sending, or refresh it if the underlying figures have changed.
+
+| Report | What the assistant receives |
+| --- | --- |
+| Spending by category | Outflows by effective month compared with the previous month, excluding transfers and adjusting for linked repayments |
+| Budget vs. actual | Allocated, spent and remaining amounts by bucket and budget line, net of refunds, plus unbudgeted spending |
+| Cash flow | Six months of income, outflow and net cash flow ending in the selected month |
+| Net worth | Six months of assets, signed liabilities and net worth through the selected month |
+| Subscription payments | Payments linked to subscriptions compared with the previous month, excluding upcoming bills |
+| Savings goals | Current progress and target dates, using linked balances where available |
+
+Reports include up to 20 named detail rows. Spending and budget totals cover all rows. Category, subscription, budget and goal names may be included. Report queries run in a read-only PostgreSQL transaction scoped to the signed-in administrator. They never trigger budget or subscription rollover. The model has no database connection, SQL access, write tools, or access to account names, raw transaction descriptions, notes or identifiers through these reports.
+
+The API builds the report again when you send and compares it with the preview. If it changed, refresh and review it before sending. Each attachment is used once. The answer keeps its source label and may quote figures. Attach a fresh report for follow-ups that need the full table.
+
 #### Privacy and usage
 
-Chat sends only the question and up to five earlier exchanges from that conversation (16,000 bytes of history) along with the assistant instructions. The assistant cannot access financial records. Completed exchanges are saved in PostgreSQL. Each conversation stays with its original provider. After switching, start a new chat or switch back to continue an older conversation. Deletion removes the messages and retains usage totals.
+Chat sends the question, any selected report, and up to five earlier exchanges from that conversation (16,000 bytes of history) along with the assistant instructions. PPBudget stores completed questions, replies and source labels in PostgreSQL. Report tables are excluded from stored messages and conversation titles. Each conversation stays with its original provider. After switching, start a new chat or switch back to continue an older conversation. Deletion removes the messages and retains usage totals.
 
 Settings shows requests, input and output tokens, and estimated costs by provider for each UTC month. `AI_MONTHLY_LIMIT_CENTS` defaults to 500 US cents per administrator across cloud providers. Ollama costs zero toward the limit. Setting the limit to zero disables all chat requests. PPBudget reserves an estimate before sending and reconciles it with reported usage. A timeout with unknown usage keeps the reservation. Groq counts at standard paid rates even on free accounts, so estimated costs may differ from actual charges. See [Groq model pricing](https://console.groq.com/docs/models) and [OpenAI model pricing](https://developers.openai.com/api/docs/models/gpt-5.4-mini/) when updating rates in `internal/ai/`.
 

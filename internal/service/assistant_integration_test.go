@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -226,6 +227,48 @@ func TestAssistantLocalModelIntegration(t *testing.T) {
 	}
 }
 
+func TestAssistantReportPrivacy(t *testing.T) {
+	ctx := context.Background()
+	pool := sfSetupTestDB(t)
+	user := sfCreateTestUser(t, pool)
+	if _, err := pool.Exec(ctx, "UPDATE users SET is_admin=true WHERE id=$1", user); err != nil {
+		t.Fatal(err)
+	}
+	svc := New(repository.New(pool), slog.Default(), &config.Config{AIMonthlyLimitCents: 500})
+	p := &testAssistant{}
+	svc.assistants["groq"] = p
+	sel := ai.Selection{Provider: "groq", Model: "test"}
+	if err := svc.SetAssistant(ctx, user, true, sel, true); err != nil {
+		t.Fatal(err)
+	}
+	a := ReportAttachment{Tool: "spending", Month: "2024-03"}
+	preview, err := svc.PreviewReport(ctx, user, a.Tool, a.Month)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Digest = preview.Digest
+	if _, _, err := svc.ChatWithReport(ctx, user, "", "review", sel, &a); !errors.Is(err, ai.ErrConsent) || p.input != nil {
+		t.Fatal("cloud report without consent", err)
+	}
+	a.CloudConsent = true
+	a.Digest = "stale"
+	if _, _, err := svc.ChatWithReport(ctx, user, "", "review", sel, &a); !errors.Is(err, ErrReportChanged) || p.input != nil {
+		t.Fatal("stale preview sent", err)
+	}
+	a.Digest = preview.Digest
+	id, _, err := svc.ChatWithReport(ctx, user, "", "review", sel, &a)
+	if err != nil || len(p.input) != 1 || !strings.Contains(p.input[0].Content, preview.Source) {
+		t.Fatal("missing report", err)
+	}
+	history, err := svc.ConversationMessages(ctx, user, id)
+	if err != nil || len(history) != 2 || history[0].Content != "review" || history[1].Source != preview.Source {
+		t.Fatal("bad stored message", history, err)
+	}
+	if _, _, err := svc.Chat(ctx, user, id, "continue", sel); err != nil || len(p.input) != 3 || p.input[0].Content != "review" {
+		t.Fatal("attachment replayed", err)
+	}
+}
+
 // Opt in with an installed model to exercise cold starts without touching
 // the regular application database or sending anything to a cloud provider.
 func TestAssistantLiveOllama(t *testing.T) {
@@ -246,12 +289,26 @@ func TestAssistantLiveOllama(t *testing.T) {
 	if err := svc.SetAssistant(ctx, user, true, sel, false); err != nil {
 		t.Fatal(err)
 	}
-	start := time.Now()
-	id, answer, err := svc.Chat(ctx, user, "", "What is 12 plus 5? Reply only with the number.", sel)
-	if err != nil || id == "" || answer == "" {
-		t.Fatal("local chat failed", err)
+	acct, err := svc.repo.CreateAccount(ctx, user, "Test", "asset", "USD", 0, nil)
+	if err != nil {
+		t.Fatal(err)
 	}
-	t.Logf("Ollama replied in %v", time.Since(start))
+	if _, err := pool.Exec(ctx, `INSERT INTO transactions(user_id,account_id,date,amount,description)
+		VALUES ($1,$2,'2024-03-01',-4250,'synthetic')`, user, acct); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	a := ReportAttachment{Tool: "spending", Month: "2024-03"}
+	preview, err := svc.PreviewReport(ctx, user, a.Tool, a.Month)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Digest = preview.Digest
+	id, answer, err := svc.ChatWithReport(ctx, user, "", "What was my March spending? Reply with the amount only.", sel, &a)
+	if err != nil || id == "" || !strings.Contains(answer, "42.50") {
+		t.Fatal("local chat failed", answer, err)
+	}
+	t.Logf("Ollama replied in %v with %q", time.Since(start), answer)
 	history, err := svc.ConversationMessages(ctx, user, id)
 	if err != nil || len(history) != 2 || history[1].Content != answer {
 		t.Fatal("missing history", err)

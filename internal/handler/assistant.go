@@ -11,6 +11,7 @@ import (
 	apperrors "ntdkhiem/ppbudget-go/internal/errors"
 	"ntdkhiem/ppbudget-go/internal/middleware"
 	"ntdkhiem/ppbudget-go/internal/repository"
+	"ntdkhiem/ppbudget-go/internal/service"
 )
 
 func assistantResponse(w http.ResponseWriter, data any, err error) {
@@ -27,6 +28,10 @@ func assistantResponse(w http.ResponseWriter, data any, err error) {
 		writeError(w, 409, "A reply is already in progress. Please wait before sending another message.")
 	case errors.Is(err, repository.ErrAssistantLimit):
 		writeError(w, 429, "Insufficient monthly budget for this request. Check usage in Settings.")
+	case errors.Is(err, repository.ErrReport):
+		writeError(w, 400, "Choose a supported report and a valid month through this month.")
+	case errors.Is(err, service.ErrReportChanged):
+		writeError(w, 409, "This report has changed. Refresh the preview and review the new figures before sending.")
 	case errors.Is(err, ai.ErrQuota):
 		writeError(w, 429, "API credits or quota are exhausted. Check billing and usage limits with the selected provider.")
 	case errors.Is(err, ai.ErrRateLimit):
@@ -116,18 +121,27 @@ func (h *Handler) Conversation(w http.ResponseWriter, r *http.Request) {
 	assistantResponse(w, messages, err)
 }
 
+func (h *Handler) AssistantReport(w http.ResponseWriter, r *http.Request) {
+	user, _ := middleware.GetUserID(r.Context())
+	query := r.URL.Query()
+	report, err := h.svc.PreviewReport(r.Context(), user, query.Get("tool"), query.Get("month"))
+	w.Header().Set("Cache-Control", "private, no-store")
+	assistantResponse(w, report, err)
+}
+
 func (h *Handler) Chat(w http.ResponseWriter, r *http.Request) {
 	user, _ := middleware.GetUserID(r.Context())
 	var body struct {
 		ai.Selection
-		ConversationID string `json:"conversation_id"`
-		Message        string `json:"message"`
+		ConversationID string                    `json:"conversation_id"`
+		Message        string                    `json:"message"`
+		Report         *service.ReportAttachment `json:"report"`
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 50000)).Decode(&body) != nil ||
 		(body.ConversationID != "" && uuid.Validate(body.ConversationID) != nil) {
 		writeError(w, 400, "Invalid chat request.")
 		return
 	}
-	id, reply, err := h.svc.Chat(r.Context(), user, body.ConversationID, body.Message, body.Selection)
+	id, reply, err := h.svc.ChatWithReport(r.Context(), user, body.ConversationID, body.Message, body.Selection, body.Report)
 	assistantResponse(w, map[string]string{"conversation_id": id, "reply": reply}, err)
 }
