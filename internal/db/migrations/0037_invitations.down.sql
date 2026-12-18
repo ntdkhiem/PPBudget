@@ -1,0 +1,4 @@
+BEGIN;
+DROP TABLE invitations;
+ALTER TABLE users DROP COLUMN is_admin;
+COMMIT;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
@@ -9,7 +9,7 @@ import { Mail, Lock, ArrowRight, Loader2, CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
 
 export default function RegisterPage() {
-  const [email, setEmail] = useState("");
+  const [invitation, setInvitation] = useState<{ email: string; token: string } | null>(null);
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState("");
@@ -17,16 +17,30 @@ export default function RegisterPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
 
+  useEffect(() => {
+    const controller = new AbortController();
+    const token = new URLSearchParams(window.location.hash.slice(1)).get("token");
+    if (!token) {
+      router.replace("/login");
+      return;
+    }
+    apiFetch<{ email: string }>("/auth/invitations/validate", {
+      method: "POST",
+      body: JSON.stringify({ token }),
+      signal: controller.signal,
+    }).then(({ email }) => {
+      if (!controller.signal.aborted) setInvitation({ email, token });
+    }).catch((err: Error) => {
+      if (!controller.signal.aborted) setError(err.message);
+    });
+    return () => controller.abort();
+  }, [router]);
+
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
 
-    // Client-side validation
-    const trimmedEmail = email.trim();
-    if (!trimmedEmail) {
-      setError("Email is required");
-      return;
-    }
+    if (!invitation || loading) return;
 
     if (password.length < 6) {
       setError("Password must be at least 6 characters long");
@@ -43,22 +57,21 @@ export default function RegisterPage() {
     try {
       const res = await apiFetch<{ token: string; message?: string }>("/auth/register", {
         method: "POST",
-        body: JSON.stringify({ email: trimmedEmail, password }),
+        body: JSON.stringify({ ...invitation, password }),
       });
 
       if (res.token) {
         localStorage.setItem("ppbudget_token", res.token);
         queryClient.clear();
         toast.success("Account created successfully!");
-        router.push("/");
+        router.replace("/");
         router.refresh();
       } else {
         toast.success("Registration successful. Please log in.");
         router.push("/login");
       }
-    } catch (err: any) {
-      setError(err.message || "Failed to create account");
-      toast.error(err.message || "Registration failed");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to create account");
     } finally {
       setLoading(false);
     }
@@ -72,11 +85,8 @@ export default function RegisterPage() {
             F
           </div>
           <h1 className="text-2xl font-bold text-slate-900 dark:text-white font-heading">
-            Create an Account
+            {invitation ? "Create an Account" : error ? "Invitation unavailable" : "Checking invitation…"}
           </h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
-            Get started with your personal budget tracking
-          </p>
         </div>
 
         {error && (
@@ -85,7 +95,7 @@ export default function RegisterPage() {
           </div>
         )}
 
-        <form onSubmit={handleRegister} className="space-y-4">
+        {invitation && <form onSubmit={handleRegister} className="space-y-4">
           <div className="space-y-2">
             <label
               htmlFor="email"
@@ -102,9 +112,8 @@ export default function RegisterPage() {
                 type="email"
                 required
                 autoComplete="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="name@example.com"
+                value={invitation.email}
+                readOnly
                 className="w-full pl-10 pr-4 py-2.5 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:focus:ring-indigo-400 transition-all text-sm"
               />
             </div>
@@ -172,7 +181,7 @@ export default function RegisterPage() {
               </>
             )}
           </button>
-        </form>
+        </form>}
 
         <div className="pt-4 border-t border-slate-100 dark:border-slate-800 text-center">
           <p className="text-sm text-slate-500 dark:text-slate-400">

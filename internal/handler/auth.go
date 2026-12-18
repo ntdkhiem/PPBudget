@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/golang-jwt/jwt/v5"
 
@@ -70,7 +71,11 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 
 // Register creates a new user account and returns a JWT token.
 func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
-	var req AuthRequest
+	var req struct {
+		AuthRequest
+		Token string `json:"token"`
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid payload")
 		return
@@ -82,14 +87,21 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	hash, err := auth.HashPassword(req.Password)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to hash password")
+	if req.Token == "" {
+		writeError(w, http.StatusForbidden, invalidInvitation)
+		return
+	}
+	if utf8.RuneCountInString(req.Password) < 6 || len(req.Password) > 72 {
+		writeError(w, http.StatusBadRequest, "Use at least 6 characters and at most 72 bytes for your password.")
 		return
 	}
 
-	user, err := h.svc.CreateUser(r.Context(), req.Email, hash)
+	user, err := h.svc.Register(r.Context(), req.Email, req.Password, req.Token)
 	if err != nil {
+		if errors.Is(err, apperrors.ErrNotFound) {
+			writeError(w, http.StatusForbidden, invalidInvitation)
+			return
+		}
 		if errors.Is(err, apperrors.ErrConflict) {
 			writeError(w, http.StatusConflict, "user with this email already exists")
 			return

@@ -165,6 +165,22 @@ To enable auto-syncs and nightly database backups, add the following **Repositor
 
 ## 🔒 Security & Privacy
 
+### Invite-only registration
+
+New accounts require an emailed invitation. Existing users can sign in as usual. After applying migration 0037, set `DATABASE_URL` to the intended database and run the following once from the repository root, using the email of an existing account you control.
+
+```sh
+go run ./cmd/admin -email owner@example.com
+```
+
+For a fresh installation, supply a strong password through the temporary environment variable `PPBUDGET_ADMIN_PASSWORD` and run `go run ./cmd/admin -create -email owner@example.com`. Clear the variable afterwards. Both modes stop if an administrator already exists.
+
+Set `FRONTEND_URL` to the HTTPS address of your frontend (HTTP works on localhost). Configure Resend with `RESEND_API_KEY` and an authorized `RESEND_FROM_EMAIL`, or use `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER` and `SMTP_PASS`. Disable email click tracking for invitation links to keep their fragments intact.
+
+In **Settings → User Invitations**, send an invitation to the approved email. Each link works once and expires in seven days. Resending replaces the previous link. Revoking stops an unused link from creating an account. A failed delivery can be retried with **Resend**. Only the database stores administrator privileges.
+
+### Account security
+
 - Accounts are password-protected; each session is a JWT signed with your `JWT_SECRET`. Anyone who knows that secret can mint a token for any account, so treat it like a database password: set it to a long random value, never commit it, and rotate it if it leaks (rotating invalidates all existing sessions).
 - Bank credentials are never seen by the application; SimpleFin only provides read-only transaction feeds.
 - The nightly database backups stored on GitHub are encrypted via `openssl aes-256-cbc`. They cannot be read without the `BACKUP_PASSWORD`.

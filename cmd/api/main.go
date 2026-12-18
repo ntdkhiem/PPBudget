@@ -135,6 +135,7 @@ func main() {
 		// Public routes
 		r.Post("/auth/login", h.Login)
 		r.Post("/auth/register", h.Register)
+		r.Post("/auth/invitations/validate", h.ValidateInvitation)
 
 		// Cron webhook (Protected by X-API-Key natively in handler)
 		r.Post("/import/simplefin/cron", h.SimpleFinCronTrigger)
@@ -157,6 +158,14 @@ func main() {
 			r.Use(middleware.RequireJWT(cfg.JWTSecret))
 
 			// Settings
+			r.Get("/settings/role", h.AccountRole)
+			r.Group(func(r chi.Router) {
+				r.Use(h.RequireAdmin)
+				r.Get("/admin/invitations", h.ListInvitations)
+				r.Post("/admin/invitations", h.SendInvitation)
+				r.Post("/admin/invitations/{id}/resend", h.SendInvitation)
+				r.Delete("/admin/invitations/{id}", h.RevokeInvitation)
+			})
 			r.Get("/settings/values/{key}", h.GetUserSettingValue)
 			r.Put("/settings/values/{key}", h.SetUserSettingValue)
 

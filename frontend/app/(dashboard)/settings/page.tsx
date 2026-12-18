@@ -19,6 +19,7 @@ import { PageContainer } from "@/components/page-container";
 import { DashboardCard } from "@/components/dashboard-card";
 import { PageHeader } from "@/components/page-header";
 import { DeadlineRemindersToggle } from "./_components/deadline-reminders";
+import { UserInvitations } from "./_components/user-invitations";
 
 export default function SettingsPage() {
   const router = useRouter();
@@ -317,6 +318,8 @@ export default function SettingsPage() {
           </div>
         </div>
       </DashboardCard>
+
+      {token && <UserInvitations token={token} />}
 
       {/* Danger Zone */}
       <DashboardCard className="p-0 overflow-hidden bg-rose-50/50 dark:bg-rose-950/10 border-rose-200 dark:border-rose-900/50">
