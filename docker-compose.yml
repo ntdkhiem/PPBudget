@@ -35,6 +35,13 @@ services:
       - SMTP_PORT=${SMTP_PORT:-587}
       - SMTP_USER=${SMTP_USER:-}
       - SMTP_PASS=${SMTP_PASS:-}
+      - AI_PROVIDER=${AI_PROVIDER:-}
+      - OLLAMA_BASE_URL=${OLLAMA_DOCKER_URL:-http://host.docker.internal:11434}
+      - OLLAMA_MODEL=${OLLAMA_MODEL:-qwen3.5:4b}
+      - GROQ_API_KEY=${GROQ_API_KEY:-}
+      - GROQ_MODEL=${GROQ_MODEL:-openai/gpt-oss-120b}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - AI_MONTHLY_LIMIT_CENTS=${AI_MONTHLY_LIMIT_CENTS:-500}
     depends_on:
       db:
         condition: service_healthy

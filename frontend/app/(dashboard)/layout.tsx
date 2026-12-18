@@ -14,6 +14,8 @@ import { ImportStatusIndicator } from "@/components/import-status-indicator";
 import { Sheet, SheetContent, SheetTrigger, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { activeNavHref } from "@/lib/active-nav";
+import { useAdminRole } from "@/hooks/useAssistant";
+import { MessagesSquare } from "lucide-react";
 
 interface SidebarContentProps {
   activeHref?: string;
@@ -95,6 +97,7 @@ const SidebarContent = ({ activeHref, date, setDate, handleLogout, navItems }: S
 export default function DashboardLayout({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
+  const role = useAdminRole();
   const [isAuthed, setIsAuthed] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const { date, setDate } = useDateRange();
@@ -127,6 +130,9 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
     { href: "/budgets", label: "Budgets", icon: PieChart },
     { href: "/wealth", label: "Wealth Strategy", icon: Compass },
     { href: "/subscriptions", label: "Recurring Payments", icon: Repeat },
+    ...(role.data?.is_admin && !role.isError
+      ? [{ href: "/assistant", label: "Financial Assistant", icon: MessagesSquare }]
+      : []),
     { href: "/settings/categories", label: "Categories", icon: Tag },
     { href: "/settings/rules", label: "Rules", icon: SlidersHorizontal },
     { href: "/settings/importer", label: "Data Importer", icon: Database },

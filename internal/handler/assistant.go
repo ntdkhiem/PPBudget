@@ -1,0 +1,133 @@
+package handler
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+	"ntdkhiem/ppbudget-go/internal/ai"
+	apperrors "ntdkhiem/ppbudget-go/internal/errors"
+	"ntdkhiem/ppbudget-go/internal/middleware"
+	"ntdkhiem/ppbudget-go/internal/repository"
+)
+
+func assistantResponse(w http.ResponseWriter, data any, err error) {
+	switch {
+	case err == nil:
+		writeJSON(w, http.StatusOK, data)
+	case errors.Is(err, apperrors.ErrNotFound):
+		writeError(w, 404, "Conversation not found.")
+	case errors.Is(err, apperrors.ErrForbidden):
+		writeError(w, 403, "Enable the assistant in Settings before sending messages.")
+	case errors.Is(err, apperrors.ErrInvalidInput):
+		writeError(w, 400, "Enter a message of up to 8,000 bytes.")
+	case errors.Is(err, apperrors.ErrConflict):
+		writeError(w, 409, "A reply is already in progress. Please wait before sending another message.")
+	case errors.Is(err, repository.ErrAssistantLimit):
+		writeError(w, 429, "Insufficient monthly budget for this request. Check usage in Settings.")
+	case errors.Is(err, ai.ErrQuota):
+		writeError(w, 429, "API credits or quota are exhausted. Check billing and usage limits with the selected provider.")
+	case errors.Is(err, ai.ErrRateLimit):
+		writeError(w, 429, "The provider is temporarily rate limiting requests. Wait a moment and try again.")
+	case errors.Is(err, ai.ErrSelection):
+		writeError(w, 400, "Choose a configured provider and model in Settings.")
+	case errors.Is(err, ai.ErrConsent):
+		writeError(w, 403, "Confirm that you want to share chat messages with this cloud provider.")
+	case errors.Is(err, ai.ErrChanged):
+		writeError(w, 409, "Your provider or model changed. Review the selection before sending again.")
+	case errors.Is(err, ai.ErrThread):
+		writeError(w, 409, "Switch back to this conversation’s provider or start a new chat.")
+	case errors.Is(err, ai.ErrModel):
+		writeError(w, 400, "The selected model is unavailable. Check model access or choose an installed local chat model.")
+	case errors.Is(err, ai.ErrKey):
+		writeError(w, 502, "The provider denied access. Check the API key and its permissions.")
+	case errors.Is(err, ai.ErrLocalTimeout):
+		writeError(w, http.StatusGatewayTimeout, "Ollama timed out. The model may still be loading. Retry once it has loaded or choose a smaller model in Settings.")
+	case errors.Is(err, ai.ErrLocalLength):
+		writeError(w, 502, "Ollama reached the reply length limit. Ask for a shorter answer or split your question into parts.")
+	case errors.Is(err, ai.ErrLocal):
+		writeError(w, 502, "Ollama could not complete the request. Test the connection in Settings and check the Ollama server log.")
+	case errors.Is(err, ai.ErrRejected):
+		writeError(w, 502, "The provider rejected the request. Check the model or try a shorter message.")
+	case errors.Is(err, ai.ErrProvider):
+		writeError(w, 502, "The selected provider could not complete the request. Please try again later.")
+	default:
+		writeError(w, 500, "Could not complete the assistant request.")
+	}
+}
+
+func (h *Handler) AssistantSettings(w http.ResponseWriter, r *http.Request) {
+	user, _ := middleware.GetUserID(r.Context())
+	if r.Method == http.MethodPut {
+		var body struct {
+			ai.Selection
+			CloudConsent bool  `json:"cloud_consent"`
+			Enabled      *bool `json:"enabled"`
+		}
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&body) != nil || body.Enabled == nil {
+			writeError(w, 400, "Specify whether to enable the assistant.")
+			return
+		}
+		if err := h.svc.SetAssistant(r.Context(), user, *body.Enabled, body.Selection, body.CloudConsent); err != nil {
+			assistantResponse(w, nil, err)
+			return
+		}
+	}
+	settings, err := h.svc.AssistantSettings(r.Context(), user)
+	assistantResponse(w, settings, err)
+}
+
+func (h *Handler) OllamaModels(w http.ResponseWriter, r *http.Request) {
+	models, err := h.svc.OllamaModels(r.Context())
+	assistantResponse(w, models, err)
+}
+
+func (h *Handler) TestAssistant(w http.ResponseWriter, r *http.Request) {
+	var selection ai.Selection
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&selection) != nil {
+		assistantResponse(w, nil, ai.ErrSelection)
+		return
+	}
+	err := h.svc.TestAssistant(r.Context(), selection)
+	assistantResponse(w, map[string]bool{"connected": err == nil}, err)
+}
+
+func (h *Handler) Conversations(w http.ResponseWriter, r *http.Request) {
+	user, _ := middleware.GetUserID(r.Context())
+	items, err := h.svc.Conversations(r.Context(), user)
+	assistantResponse(w, items, err)
+}
+
+func (h *Handler) Conversation(w http.ResponseWriter, r *http.Request) {
+	user, _ := middleware.GetUserID(r.Context())
+	id := chi.URLParam(r, "id")
+	if uuid.Validate(id) != nil {
+		writeError(w, 400, "Invalid conversation.")
+		return
+	}
+	if r.Method == http.MethodDelete {
+		err := h.svc.DeleteConversation(r.Context(), user, id)
+		assistantResponse(w, map[string]bool{"deleted": true}, err)
+		return
+	}
+	messages, err := h.svc.ConversationMessages(r.Context(), user, id)
+	assistantResponse(w, messages, err)
+}
+
+func (h *Handler) Chat(w http.ResponseWriter, r *http.Request) {
+	user, _ := middleware.GetUserID(r.Context())
+	var body struct {
+		ai.Selection
+		ConversationID string `json:"conversation_id"`
+		Message        string `json:"message"`
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 50000)).Decode(&body) != nil ||
+		(body.ConversationID != "" && uuid.Validate(body.ConversationID) != nil) {
+		writeError(w, 400, "Invalid chat request.")
+		return
+	}
+	id, reply, err := h.svc.Chat(r.Context(), user, body.ConversationID, body.Message, body.Selection)
+	assistantResponse(w, map[string]string{"conversation_id": id, "reply": reply}, err)
+}

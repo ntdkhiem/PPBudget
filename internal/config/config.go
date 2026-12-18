@@ -6,21 +6,29 @@ import (
 	"log"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 )
 
 type Config struct {
-	DatabaseURL     string
-	Port            string
-	IngestAPIKey    string
-	JWTSecret       string
-	SMTPHost        string
-	SMTPPort        string
-	SMTPUser        string
-	SMTPPass        string
-	ResendAPIKey    string
-	ResendFromEmail string
-	FrontendURL     string
+	AIProvider          string
+	OllamaBaseURL       string
+	OllamaModel         string
+	GroqKey             string
+	GroqModel           string
+	OpenAIKey           string
+	AIMonthlyLimitCents int64
+	DatabaseURL         string
+	Port                string
+	IngestAPIKey        string
+	JWTSecret           string
+	SMTPHost            string
+	SMTPPort            string
+	SMTPUser            string
+	SMTPPass            string
+	ResendAPIKey        string
+	ResendFromEmail     string
+	FrontendURL         string
 }
 
 // Placeholder values used when the corresponding environment variable is
@@ -34,18 +42,40 @@ const (
 )
 
 func Load() *Config {
+	limit, err := strconv.ParseInt(getEnv("AI_MONTHLY_LIMIT_CENTS", "500"), 10, 32)
+	if err != nil || limit < 0 {
+		log.Print("Invalid AI_MONTHLY_LIMIT_CENTS, disabling assistant requests")
+		limit = 0
+	}
 	cfg := &Config{
-		DatabaseURL:     getEnv("DATABASE_URL", "postgres://ppbudget:ppbudget_password@localhost:5432/ppbudget?sslmode=disable"),
-		Port:            getEnv("PORT", "8080"),
-		IngestAPIKey:    getEnv("INGEST_API_KEY", defaultIngestAPIKey),
-		JWTSecret:       getEnv("JWT_SECRET", defaultJWTSecret),
-		SMTPHost:        getEnv("SMTP_HOST", ""),
-		SMTPPort:        getEnv("SMTP_PORT", "587"),
-		SMTPUser:        getEnv("SMTP_USER", ""),
-		SMTPPass:        getEnv("SMTP_PASS", ""),
-		ResendAPIKey:    getEnv("RESEND_API_KEY", ""),
-		ResendFromEmail: getEnv("RESEND_FROM_EMAIL", "onboarding@resend.dev"),
-		FrontendURL:     getEnv("FRONTEND_URL", defaultFrontendURL),
+		AIProvider:          strings.ToLower(strings.TrimSpace(os.Getenv("AI_PROVIDER"))),
+		OllamaBaseURL:       strings.TrimRight(strings.TrimSpace(getEnv("OLLAMA_BASE_URL", "http://localhost:11434")), "/"),
+		OllamaModel:         strings.TrimSpace(getEnv("OLLAMA_MODEL", "qwen3.5:4b")),
+		GroqKey:             strings.TrimSpace(os.Getenv("GROQ_API_KEY")),
+		GroqModel:           strings.TrimSpace(getEnv("GROQ_MODEL", "openai/gpt-oss-120b")),
+		OpenAIKey:           strings.TrimSpace(os.Getenv("OPENAI_API_KEY")),
+		AIMonthlyLimitCents: limit,
+		DatabaseURL:         getEnv("DATABASE_URL", "postgres://ppbudget:ppbudget_password@localhost:5432/ppbudget?sslmode=disable"),
+		Port:                getEnv("PORT", "8080"),
+		IngestAPIKey:        getEnv("INGEST_API_KEY", defaultIngestAPIKey),
+		JWTSecret:           getEnv("JWT_SECRET", defaultJWTSecret),
+		SMTPHost:            getEnv("SMTP_HOST", ""),
+		SMTPPort:            getEnv("SMTP_PORT", "587"),
+		SMTPUser:            getEnv("SMTP_USER", ""),
+		SMTPPass:            getEnv("SMTP_PASS", ""),
+		ResendAPIKey:        getEnv("RESEND_API_KEY", ""),
+		ResendFromEmail:     getEnv("RESEND_FROM_EMAIL", "onboarding@resend.dev"),
+		FrontendURL:         getEnv("FRONTEND_URL", defaultFrontendURL),
+	}
+	if cfg.AIProvider == "" {
+		switch {
+		case cfg.OpenAIKey != "":
+			cfg.AIProvider = "openai"
+		case cfg.GroqKey != "":
+			cfg.AIProvider = "groq"
+		default:
+			cfg.AIProvider = "ollama"
+		}
 	}
 	return cfg
 }

@@ -20,9 +20,12 @@ import { DashboardCard } from "@/components/dashboard-card";
 import { PageHeader } from "@/components/page-header";
 import { DeadlineRemindersToggle } from "./_components/deadline-reminders";
 import { UserInvitations } from "./_components/user-invitations";
+import { AssistantPreferences } from "./_components/assistant-preferences";
+import { useAdminRole } from "@/hooks/useAssistant";
 
 export default function SettingsPage() {
   const router = useRouter();
+  const role = useAdminRole();
   const [token, setToken] = useState<string>("");
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -319,7 +322,12 @@ export default function SettingsPage() {
         </div>
       </DashboardCard>
 
-      {token && <UserInvitations token={token} />}
+      {token && role.data?.is_admin && !role.isError && (
+        <>
+          <AssistantPreferences />
+          <UserInvitations token={token} />
+        </>
+      )}
 
       {/* Danger Zone */}
       <DashboardCard className="p-0 overflow-hidden bg-rose-50/50 dark:bg-rose-950/10 border-rose-200 dark:border-rose-900/50">

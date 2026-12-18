@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"ntdkhiem/ppbudget-go/internal/ai"
 	"ntdkhiem/ppbudget-go/internal/config"
 	"ntdkhiem/ppbudget-go/internal/domain"
 	apperrors "ntdkhiem/ppbudget-go/internal/errors"
@@ -17,16 +18,29 @@ import (
 )
 
 type Service struct {
-	repo   *repository.Repository
-	logger *slog.Logger
-	cfg    *config.Config
+	assistants map[string]ai.Provider
+	repo       *repository.Repository
+	logger     *slog.Logger
+	cfg        *config.Config
 
 	mu           sync.RWMutex
 	nextAutoSync time.Time
 }
 
 func New(repo *repository.Repository, logger *slog.Logger, cfg *config.Config) *Service {
-	return &Service{repo: repo, logger: logger, cfg: cfg}
+	s := &Service{repo: repo, logger: logger, cfg: cfg, assistants: make(map[string]ai.Provider)}
+	if cfg != nil {
+		if cfg.OpenAIKey != "" {
+			s.assistants["openai"] = ai.OpenAI{Key: cfg.OpenAIKey}
+		}
+		if g := (ai.Groq{Key: cfg.GroqKey, Name: cfg.GroqModel}); g.Configured() {
+			s.assistants["groq"] = g
+		}
+		if o := (ai.Ollama{BaseURL: cfg.OllamaBaseURL, Name: cfg.OllamaModel}); o.Configured() {
+			s.assistants["ollama"] = o
+		}
+	}
+	return s
 }
 
 func (s *Service) SetNextAutoSync(t time.Time) {

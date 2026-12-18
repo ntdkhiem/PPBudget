@@ -19,15 +19,9 @@ type Action = { type: "send"; email: string } | { type: "resend" | "revoke"; id:
 export function UserInvitations({ token }: { token: string }) {
   const [email, setEmail] = useState("");
   const client = useQueryClient();
-  const role = useQuery({
-    queryKey: ["settings", "role"],
-    queryFn: () => apiFetch<{ is_admin: boolean }>("/settings/role", {}, token),
-    staleTime: 0,
-  });
   const list = useQuery({
     queryKey: ["admin", "invitations"],
     queryFn: () => apiFetch<Invitation[]>("/admin/invitations", {}, token),
-    enabled: role.data?.is_admin === true,
     staleTime: 0,
   });
   const action = useMutation({
@@ -47,8 +41,6 @@ export function UserInvitations({ token }: { token: string }) {
     },
     onSettled: () => client.invalidateQueries({ queryKey: ["admin", "invitations"] }),
   });
-
-  if (!role.data?.is_admin || role.isError) return null;
 
   return (
     <DashboardCard className="space-y-5">

@@ -179,6 +179,43 @@ Set `FRONTEND_URL` to the HTTPS address of your frontend (HTTP works on localhos
 
 In **Settings → User Invitations**, send an invitation to the approved email. Each link works once and expires in seven days. Resending replaces the previous link. Revoking stops an unused link from creating an account. A failed delivery can be retried with **Resend**. Only the database stores administrator privileges.
 
+### Financial Assistant
+
+Administrators can choose **Ollama**, **Groq**, or **OpenAI** in **Settings → Financial Assistant**. Restart the Go API to apply migrations 0038 and 0039 and load the repository root `.env`. Keep keys on the server. Deploy the updated frontend and API together and retire older API instances before enabling local chat. Migration 0039 keeps existing conversations, usage, and enabled accounts on OpenAI.
+
+#### Local chat with Ollama
+
+1. Install [Ollama](https://ollama.com/download) on the machine running the Go API. Set `OLLAMA_NO_CLOUD=1` in **Ollama's own environment** and restart Ollama to [disable its cloud features](https://docs.ollama.com/faq). Start Ollama and run `ollama pull qwen3.5:4b` once to download the model.
+2. For a new installation, use the following settings in the root `.env`. No API key is required.
+
+   ```dotenv
+   AI_PROVIDER=ollama
+   OLLAMA_BASE_URL=http://localhost:11434
+   OLLAMA_MODEL=qwen3.5:4b
+   AI_MONTHLY_LIMIT_CENTS=500
+   ```
+
+3. Restart the API. In Settings, select **Ollama**, choose an installed chat model, and use **Test connection**. Choose **Enable assistant** or **Save changes**, then open a new chat. Refresh the model list after installing more models.
+
+The first reply after startup or an idle period can take over a minute while Ollama loads the model. PPBudget allows three minutes for local chat and one minute for cloud chat. If local requests repeatedly time out, try a smaller model. The connection test checks availability without loading the model into memory.
+
+The API connects to Ollama directly. Loopback addresses and Docker Desktop's `host.docker.internal` are supported. Compose uses `OLLAMA_DOCKER_URL` (default `http://host.docker.internal:11434`) to reach the host. A remote deployment cannot use your laptop's localhost. PPBudget rejects remote Ollama models and does not follow provider redirects.
+
+#### Cloud options
+
+| Provider | Go API environment | Model |
+| --- | --- | --- |
+| [Groq](https://console.groq.com/docs/your-data) | `GROQ_API_KEY`, optional `GROQ_MODEL` | `openai/gpt-oss-120b` (default) or `openai/gpt-oss-20b` on Groq |
+| [OpenAI](https://developers.openai.com/api/docs/guides/your-data/) | `OPENAI_API_KEY` | `gpt-5.4-mini` via Responses with `store: false` |
+
+`AI_PROVIDER` sets the initial choice for administrators without saved preferences. If unset, the initial selection uses OpenAI when its key exists, then Groq when its key exists, otherwise Ollama. Changing this default never changes a saved choice. **Test connection** checks model metadata without sending messages, generating an answer, or verifying credits. Enabling a cloud provider requires confirmation. If a provider fails or its key is removed, requests stop without switching providers.
+
+#### Privacy and usage
+
+Chat sends only the question and up to five earlier exchanges from that conversation (16,000 bytes of history) along with the assistant instructions. The assistant cannot access financial records. Completed exchanges are saved in PostgreSQL. Each conversation stays with its original provider. After switching, start a new chat or switch back to continue an older conversation. Deletion removes the messages and retains usage totals.
+
+Settings shows requests, input and output tokens, and estimated costs by provider for each UTC month. `AI_MONTHLY_LIMIT_CENTS` defaults to 500 US cents per administrator across cloud providers. Ollama costs zero toward the limit. Setting the limit to zero disables all chat requests. PPBudget reserves an estimate before sending and reconciles it with reported usage. A timeout with unknown usage keeps the reservation. Groq counts at standard paid rates even on free accounts, so estimated costs may differ from actual charges. See [Groq model pricing](https://console.groq.com/docs/models) and [OpenAI model pricing](https://developers.openai.com/api/docs/models/gpt-5.4-mini/) when updating rates in `internal/ai/`.
+
 ### Account security
 
 - Accounts are password-protected; each session is a JWT signed with your `JWT_SECRET`. Anyone who knows that secret can mint a token for any account, so treat it like a database password: set it to a long random value, never commit it, and rotate it if it leaks (rotating invalidates all existing sessions).
