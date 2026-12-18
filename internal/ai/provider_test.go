@@ -103,6 +103,42 @@ func TestOllamaLocalOnly(t *testing.T) {
 	}
 }
 
+func TestAccessErrorsAreSpecificAndRedacted(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		body   string
+		list   bool
+		want   string
+	}{
+		{401, `{"error":{"code":"invalid_api_key","message":"sk-secret"}}`, true, "API key was rejected"},
+		{401, `{"error":{"code":"ip_not_authorized","message":"secret"}}`, true, "outbound IP"},
+		{401, `{"error":{"message":"Missing scopes: api.model.read secret"}}`, true, "List models"},
+		{403, `{"error":{"code":"insufficient_permissions","message":"secret"}}`, false, "generate replies"},
+		{403, `{"error":{"code":"unsupported_country_region_territory"}}`, true, "region"},
+		{403, "<html>secret</html>", true, "HTTP 403"},
+		{401, `{"error":{"code":"secret"}}`, true, "HTTP 401"},
+	} {
+		got := classifyAccess(tc.status, strings.NewReader(tc.body), tc.list).Error()
+		if !strings.Contains(got, tc.want) || strings.Contains(got, "secret") {
+			t.Error(got)
+		}
+	}
+}
+
+func TestCloudKeyFormat(t *testing.T) {
+	original := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = original })
+	http.DefaultTransport = responseTransport(func(*http.Request) (*http.Response, error) {
+		t.Fatal("malformed key sent to provider")
+		return nil, nil
+	})
+	for _, key := range []string{`"sk-secret"`, "'sk-secret'", "Bearer sk-secret", "OPENAI_API_KEY=sk-secret", "sk-\nsecret"} {
+		if err := (OpenAI{Key: key}).Check(context.Background()); err != ErrKeyFormat {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestGroqChatAndCloudChecks(t *testing.T) {
 	original := http.DefaultTransport
 	t.Cleanup(func() { http.DefaultTransport = original })
@@ -164,7 +200,15 @@ func TestGroqChatAndCloudChecks(t *testing.T) {
 	if err != nil || res.Text != "hello" || res.CostMicros != 401 || !res.UsageKnown || g.ReserveMicros(messages) < res.CostMicros {
 		t.Fatal(res, err)
 	}
-	for code, want := range map[int]error{401: ErrKey, 429: ErrRateLimit, 502: ErrProvider} {
+	for _, code := range []int{401, 403} {
+		status = code
+		result, err := g.Generate(ctx, messages)
+		denial, ok := err.(*AccessError)
+		if !ok || denial.status != code || !result.UsageKnown || strings.Contains(err.Error(), "sensitive") {
+			t.Fatal(code, err, result)
+		}
+	}
+	for code, want := range map[int]error{429: ErrRateLimit, 502: ErrProvider} {
 		status = code
 		result, err := g.Generate(ctx, messages)
 		if err != want || result.UsageKnown != (code < 500) || result.Text != "" {

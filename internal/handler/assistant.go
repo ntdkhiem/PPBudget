@@ -15,6 +15,7 @@ import (
 )
 
 func assistantResponse(w http.ResponseWriter, data any, err error) {
+	var denial *ai.AccessError
 	switch {
 	case err == nil:
 		writeJSON(w, http.StatusOK, data)
@@ -46,8 +47,11 @@ func assistantResponse(w http.ResponseWriter, data any, err error) {
 		writeError(w, 409, "Switch back to this conversation’s provider or start a new chat.")
 	case errors.Is(err, ai.ErrModel):
 		writeError(w, 400, "The selected model is unavailable. Check model access or choose an installed local chat model.")
-	case errors.Is(err, ai.ErrKey):
-		writeError(w, 502, "The provider denied access. Check the API key and its permissions.")
+	case errors.Is(err, ai.ErrKeyFormat):
+		writeError(w, 502, "Check the backend API key format. Paste only the secret value, without quotes, spaces, the variable name or a Bearer prefix.")
+	case errors.As(err, &denial):
+		// A 401 from our own API would sign the user out of PPBudget.
+		writeError(w, http.StatusBadGateway, denial.Error())
 	case errors.Is(err, ai.ErrLocalTimeout):
 		writeError(w, http.StatusGatewayTimeout, "Ollama timed out. The model may still be loading. Retry once it has loaded or choose a smaller model in Settings.")
 	case errors.Is(err, ai.ErrLocalLength):

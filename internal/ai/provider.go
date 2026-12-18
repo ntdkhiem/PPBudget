@@ -5,8 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -81,7 +84,7 @@ var (
 	ErrProvider     = errors.New("assistant provider unavailable")
 	ErrQuota        = errors.New("assistant provider quota exhausted")
 	ErrRateLimit    = errors.New("assistant provider rate limited")
-	ErrKey          = errors.New("provider denied access")
+	ErrKeyFormat    = errors.New("invalid provider key format")
 	ErrModel        = errors.New("model unavailable")
 	ErrRejected     = errors.New("request rejected")
 	ErrLocal        = errors.New("local assistant unavailable")
@@ -92,6 +95,45 @@ var (
 	ErrChanged      = errors.New("assistant settings changed")
 	ErrThread       = errors.New("conversation belongs to another provider")
 )
+
+// Only retain the status and a fixed explanation. Upstream errors can echo
+// parts of a credential or include a request IP, project ID or prompt.
+type AccessError struct {
+	status int
+	reason string
+}
+
+func (e *AccessError) Error() string {
+	return fmt.Sprintf("Provider HTTP %d. %s", e.status, e.reason)
+}
+
+func classifyAccess(status int, body io.Reader, listing bool) *AccessError {
+	var response struct {
+		Error struct{ Code, Message string }
+	}
+	if err := json.NewDecoder(io.LimitReader(body, 16384)).Decode(&response); err != nil {
+		response.Error.Code, response.Error.Message = "", ""
+	}
+	code, message := response.Error.Code, strings.ToLower(response.Error.Message)
+	reason := "Access denied. Check project permissions and the provider’s network restrictions."
+	switch {
+	case code == "invalid_api_key" || strings.Contains(message, "incorrect api key"):
+		reason = "The API key was rejected. Check the key configured on this backend and redeploy if you replace it."
+	case code == "ip_not_authorized" || strings.Contains(message, "ip not authorized") || strings.Contains(message, "ip allowlist"):
+		reason = "The backend’s outbound IP is blocked. Check the provider’s project and organization IP allowlists."
+	case code == "unsupported_country_region_territory":
+		reason = "The provider does not support requests from the backend’s region."
+	case code == "insufficient_permissions" || strings.Contains(message, "missing scopes") || strings.Contains(message, "insufficient permissions"):
+		if listing {
+			reason = "The backend lacks permission to list models. Check List models (Read) on the API key and its project role."
+		} else {
+			reason = "The backend lacks permission to generate replies. Check the API key’s model request permissions and project role."
+		}
+	case status == http.StatusUnauthorized:
+		reason = "Authentication failed. Check this backend’s API key, project membership and any IP allowlist."
+	}
+	return &AccessError{status: status, reason: reason}
+}
 
 // Only server-configured endpoints receive requests. Never follow redirects
 // with prompts or credentials, or include an upstream error body in an error.
@@ -111,6 +153,9 @@ func request(ctx context.Context, url, key string, payload any) (io.Reader, erro
 		return nil, ErrSelection
 	}
 	if key != "" {
+		if strings.ContainsAny(key, " \t\r\n\"'") || strings.HasPrefix(key, "OPENAI_API_KEY=") || strings.HasPrefix(key, "GROQ_API_KEY=") {
+			return nil, ErrKeyFormat
+		}
 		req.Header.Set("Authorization", "Bearer "+key)
 	}
 	if payload != nil {
@@ -136,7 +181,11 @@ func request(ctx context.Context, url, key string, payload any) (io.Reader, erro
 	case http.StatusTooManyRequests:
 		return nil, classifyLimit(resp.Body)
 	case http.StatusUnauthorized, http.StatusForbidden:
-		return nil, ErrKey
+		denial := classifyAccess(resp.StatusCode, resp.Body, method == http.MethodGet)
+		if key != "" {
+			slog.WarnContext(ctx, "assistant provider denied access", "host", req.URL.Hostname(), "endpoint", req.URL.Path, "upstream_status", resp.StatusCode, "reason", denial.reason)
+		}
+		return nil, denial
 	case http.StatusNotFound:
 		return nil, ErrModel
 	default:
