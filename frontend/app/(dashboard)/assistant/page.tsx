@@ -18,6 +18,9 @@ interface Message { role: "user" | "assistant"; content: string; source?: string
 interface Reply { conversation_id: string; reply: string }
 
 const examples = [
+  ["retirement", "Am I on track for retirement at my target age?"],
+  ["optimize", "Where could I cut back to save more each month?"],
+  ["forecast", "How will my cash change over the next six months?"],
   ["spending", "Where did my spending change most this month?"],
   ["budget", "Which budgets am I over, and by how much?"],
   ["cashflow", "How has my cash flow changed over six months?"],
@@ -38,6 +41,7 @@ function Chat() {
   const [draftProvider, setDraftProvider] = useState<Provider>();
   const [deleting, setDeleting] = useState<Conversation | null>(null);
   const log = useRef<HTMLDivElement>(null);
+  const preview = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const settings = useAssistantSettings();
   const attachment = useReportAttachment(settings.data?.provider);
@@ -85,7 +89,9 @@ function Chat() {
     },
   });
   useEffect(() => {
-    if (log.current) log.current.scrollTop = log.current.scrollHeight;
+    if (!log.current) return;
+    if (preview.current) log.current.scrollTop = preview.current.offsetTop - 16;
+    else log.current.scrollTop = id || send.isPending ? log.current.scrollHeight : 0;
   }, [id, history.data, send.isPending, attachment.report]);
 
   const prefs = settings.data;
@@ -134,16 +140,20 @@ function Chat() {
           </div>
         </aside>
         <section className="flex h-[65dvh] min-h-[30rem] min-w-0 flex-col md:h-[72dvh]">
-          <div ref={log} role="log" aria-label="Chat messages" className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5 sm:p-8">
+          <div ref={log} role="log" aria-label="Chat messages" className="relative min-h-0 flex-1 space-y-5 overflow-y-auto p-5 sm:p-8">
             {!id && !send.isPending && !attachment.tool && (
-              <div className="mx-auto flex min-h-full max-w-md flex-col items-center justify-center gap-4 text-center">
+              <div className="mx-auto flex min-h-full max-w-xl flex-col items-center justify-center gap-4 text-center">
                 <MessagesSquare className="size-9 text-indigo-500" />
                 <h2 className="text-xl font-semibold">What would you like to work through?</h2>
                 <p className="text-sm text-slate-500 dark:text-slate-400">Choose a question to preview its report. Nothing goes to the assistant until you send.</p>
-                {ready && examples.map(([tool, example]) => (
-                  <Button key={tool} variant="outline" className="h-auto w-full whitespace-normal py-3"
-                    onClick={() => { edit(example); attachment.select(tool); composer.current?.focus(); }}>{example}</Button>
-                ))}
+                {ready && (
+                  <div className="grid w-full gap-2 sm:grid-cols-2">
+                    {examples.map(([tool, example]) => (
+                      <Button key={tool} variant="outline" className="h-auto w-full whitespace-normal py-3"
+                        onClick={() => { edit(example); attachment.select(tool, example); composer.current?.focus(); }}>{example}</Button>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
             {history.isLoading && <p>Loading conversation…</p>}
@@ -151,7 +161,9 @@ function Chat() {
             {history.data?.map((message, index) => (
               <ChatMessage key={index} {...message} />
             ))}
-            {ready && !differentProvider && attachment.report && !send.isPending && <ReportTable report={attachment.report} />}
+            {ready && !differentProvider && attachment.report && !send.isPending && (
+              <div ref={preview}><ReportTable report={attachment.report} /></div>
+            )}
             {send.isPending && (
               <>
                 <ChatMessage role="user" content={send.variables} />

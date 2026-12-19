@@ -218,14 +218,47 @@ Choose a starter question or use **Attach report** in the assistant. Typing a qu
 | --- | --- |
 | Spending by category | Outflows by effective month compared with the previous month, excluding transfers and adjusting for linked repayments |
 | Budget vs. actual | Allocated, spent and remaining amounts by bucket and budget line, net of refunds, plus unbudgeted spending |
+| Budget & savings plan | Monthly target, proposed spending reductions, remaining gap, cash flow before and after, recurring Wants lines and the selected goal's funding requirement |
 | Cash flow | Six months of income, outflow and net cash flow ending in the selected month |
+| Cash forecast & what-if | Starting cash, assumptions, monthly baseline cash flow, projected balances and the first negative balance for each option |
 | Net worth | Six months of assets, signed liabilities and net worth through the selected month |
+| Wealth & retirement | Age, net worth, checking and savings total, invested assets, contribution totals, employer match, assumptions and projected retirement outcomes |
 | Subscription payments | Payments linked to subscriptions compared with the previous month, excluding upcoming bills |
 | Savings goals | Current progress and target dates, using linked balances where available |
 
 Reports include up to 20 named detail rows. Spending and budget totals cover all rows. Category, subscription, budget and goal names may be included. Report queries run in a read-only PostgreSQL transaction scoped to the signed-in administrator. They never trigger budget or subscription rollover. The model has no database connection, SQL access, write tools, or access to account names, raw transaction descriptions, notes or identifiers through these reports.
 
 The API builds the report again when you send and compares it with the preview. If it changed, refresh and review it before sending. Each attachment is used once. The answer keeps its source label and may quote figures. Attach a fresh report for follow-ups that need the full table.
+
+#### Cash forecasts and what-if comparisons
+
+Choose **Attach report → Cash forecast & what-if** and open **Edit forecast**. Choose 3, 6 or 12 months (default 6). The baseline starts with checking and savings balances as of today. Enter a different starting amount to override them for this preview or if no accounts have those roles.
+
+Use **Add scenario** to compare up to two independent options against the baseline. Enter monthly changes in dollars, starting in month 1, and optionally a one-time cost and its month. For example, enter `-100` under spending for Option A and a `600` purchase in month 2 for Option B. Over six months, A ends $600 above the baseline and B ends $600 below it. Enter changes in the editor even when you mention them in a question.
+
+PPBudget calculates the preview before any model call. It averages active months from the last six completed UTC months, excludes transfers, adjusts for linked repayments and uses the financial plan's income override when set. At least one active month is required. Fewer than three trigger a warning. Scheduled weekly, monthly and yearly bills replace historical payments linked to subscriptions. Unlinked payments can cause double counting. Planned expenses are added once on their target dates.
+
+The table shows baseline income and outflows alongside the cash balance for each option. Each row ends one month further from today, using the last day for shorter months. Negative balances are highlighted. The first shortfall is the first negative balance at the start or a monthly checkpoint. Cash can dip lower between checkpoints. Scenarios are temporary and leave accounts, budgets and plans unchanged. Sending a forecast shares the preview for one message under the same consent rules as other reports.
+
+#### Budget optimization and savings plans
+
+Choose **Attach report → Budget & savings plan**. The initial preview compares average spending with current monthly Wants budgets and proposes cuts to bring overspending back to budget. **Edit plan** lets you set a monthly spending reduction instead, or select a saved goal due in a future month. Enter amounts in the editor even if your question mentions them.
+
+PPBudget uses active months from the last six completed UTC months. Category spending includes refunds and linked repayments. Net cash flow uses historical income less outflows excluding transfers. The preview warns when fewer than three months have activity. It shows how the proposed cuts would change monthly net cash flow. A deficit absorbs savings first.
+
+The plan considers up to 20 recurring Wants budgets with positive average net expense, ranked by overage and then available cuts. It protects linked subscription payments and leaves Needs, Savings, one-time budgets and unbudgeted spending alone. Check for unlinked bills or irregular expenses before using a suggestion. The default limit is **25%** of each category's spending after linked bills, adjustable from 1% to 100%. For example, with $200 average spending and $40 in linked payments, the default maximum cut is $40. The plan addresses overages first. Only a custom amount or saved goal can lead to further cuts. **Still over** shows each category's remaining overage. **Remaining gap** measures the portion of the requested reduction that the proposed cuts cannot cover.
+
+For a saved goal, PPBudget subtracts the linked account balance through today or the manually recorded progress from the target. It divides the remainder by the number of months from next month through the due month, rounding up to cents. This scenario assigns all historical monthly surplus to that goal and covers any deficit first. It evaluates one goal independently of the Wealth plan's funding order. Only the chosen goal appears in the preview. Budgets, balances, goals and priorities are never changed.
+
+#### Wealth and retirement comparisons
+
+Choose **Attach report → Wealth & retirement**. The first preview uses your saved Wealth profile. Choose **Compare plans** to change retirement age, extra monthly savings outside payroll, expected annual return before inflation, or annual retirement spending. Blank fields keep your existing assumptions. Use **Current plan only** to clear a comparison. Changes never update the Wealth profile or account terms.
+
+The report needs a date of birth and positive gross annual income in **Wealth → Profile**. The report includes age and aggregate dollar amounts. Birth date, salary, account names and identifiers stay out of the report. Only investment accounts contribute to the starting portfolio. Payroll savings and employer match use the Wealth plan calculation. Other mapped investment accounts contribute their recorded monthly amounts. If payroll savings are enabled, the server needs the same current-year contribution limits as Wealth.
+
+PPBudget uses the Retirement page's assumptions, with defaults of age 65, 7% expected annual return, 3% inflation and a 4% withdrawal rate when absent. Annual spending defaults to annualized essentials. The target is annual spending divided by the withdrawal rate. The model compounds at return minus inflation and adds contributions and match at year-end, all in today's dollars. It holds the employer match constant across comparisons.
+
+The preview shows projected investments, the percentage of the target funded and any shortfall or surplus. When there is a gap and time to close it, the required monthly figure includes your existing contributions and excludes employer match. It represents total personal saving. These estimates assume steady returns and omit future tax changes, market volatility, affordability checks and account limits on hypothetical extra savings. Review the preview before sharing it with the assistant.
 
 #### Privacy and usage
 

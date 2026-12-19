@@ -3,7 +3,6 @@ package repository
 import (
 	"context"
 	"errors"
-	"fmt"
 	"sort"
 	"strings"
 	"time"
@@ -17,10 +16,21 @@ import (
 // This table is both the user's preview and the model's entire financial input.
 // Only fixed report queries below may populate it. Never serialize domain records.
 type AssistantReport struct {
-	Source  string     `json:"source"`
-	Note    string     `json:"note"`
-	Columns []string   `json:"columns"`
-	Rows    [][]string `json:"rows"`
+	Source      string              `json:"source"`
+	Note        string              `json:"note"`
+	Columns     []string            `json:"columns"`
+	Rows        [][]string          `json:"rows"`
+	Projections []ProjectionSummary `json:"projections,omitempty"`
+	Savings     *SavingsSummary     `json:"savings,omitempty"`
+	Retirement  []RetirementSummary `json:"retirement,omitempty"`
+}
+
+type ProjectionSummary struct {
+	Label          string `json:"label"`
+	Assumptions    string `json:"assumptions"`
+	EndingCash     string `json:"ending_cash"`
+	Difference     string `json:"difference,omitempty"`
+	FirstShortfall string `json:"first_shortfall,omitempty"`
 }
 
 var ErrReport = errors.New("invalid assistant report")
@@ -28,13 +38,7 @@ var ErrReport = errors.New("invalid assistant report")
 const maxReportItems = 20
 
 func dollars(m money.Money) string {
-	// Money.String intentionally drops the sign. Keep cents exact for deficits.
-	n := int64(m)
-	sign := "$"
-	if n < 0 {
-		sign = "-$"
-	}
-	return fmt.Sprintf("%s%d.%02d", sign, max(n/100, -(n/100)), max(n%100, -(n%100)))
+	return m.USD()
 }
 
 func reportLabel(raw string) string {
@@ -58,16 +62,7 @@ func (r *Repository) AssistantReport(ctx context.Context, user, tool, month stri
 	start, end := budgetMonthBounds(start)
 	label := start.Format("Jan 2006")
 	out.Rows = [][]string{}
-	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
-	defer cancel()
-	err = pgx.BeginTxFunc(ctx, r.pool, pgx.TxOptions{AccessMode: pgx.ReadOnly, IsoLevel: pgx.RepeatableRead}, func(tx pgx.Tx) error {
-		var allowed bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE id=$1 AND is_admin AND assistant_enabled)`, user).Scan(&allowed); err != nil {
-			return err
-		}
-		if !allowed {
-			return apperrors.ErrForbidden
-		}
+	err = r.withAssistantRead(ctx, user, func(ctx context.Context, tx pgx.Tx) error {
 		from := start.AddDate(0, -5, 0)
 		span := from.Format("Jan 2006") + " – " + label
 		switch tool {
@@ -114,6 +109,21 @@ func (r *Repository) AssistantReport(ctx context.Context, user, tool, month stri
 		return nil
 	})
 	return out, err
+}
+
+func (r *Repository) withAssistantRead(ctx context.Context, user string, read func(context.Context, pgx.Tx) error) error {
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	return pgx.BeginTxFunc(ctx, r.pool, pgx.TxOptions{AccessMode: pgx.ReadOnly, IsoLevel: pgx.RepeatableRead}, func(tx pgx.Tx) error {
+		var allowed bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE id=$1 AND is_admin AND assistant_enabled)`, user).Scan(&allowed); err != nil {
+			return err
+		}
+		if !allowed {
+			return apperrors.ErrForbidden
+		}
+		return read(ctx, tx)
+	})
 }
 
 func (out *AssistantReport) budget(ctx context.Context, tx pgx.Tx, user string, start, end, today time.Time) error {

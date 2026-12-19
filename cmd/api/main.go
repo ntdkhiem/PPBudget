@@ -165,6 +165,7 @@ func main() {
 				r.Put("/assistant/settings", h.AssistantSettings)
 				r.Get("/assistant/usage", h.AssistantSettings)
 				r.Get("/assistant/report", h.AssistantReport)
+				r.Post("/assistant/report", h.AssistantReport)
 				r.Get("/assistant/ollama/models", h.OllamaModels)
 				r.Post("/assistant/test", h.TestAssistant)
 				r.Get("/assistant/conversations", h.Conversations)

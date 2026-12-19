@@ -410,7 +410,7 @@ func planSchedule(
 			onTrack := g.remaining == 0 || (s.end > 0 && s.end <= left)
 			st.OnTrack = &onTrack
 			if g.remaining > 0 && left > 0 {
-				need := (g.remaining + money.Money(left) - 1) / money.Money(left)
+				need := requiredMonthly(g.remaining, left)
 				st.RequiredMonthly = &need
 			}
 		}
@@ -421,6 +421,15 @@ func planSchedule(
 		return stages, nil, goalStages // never at this rate
 	}
 	return stages, &crossover, goalStages
+}
+
+// requiredMonthly rounds up so the last cent is covered by the deadline.
+// Callers supply a nonnegative balance and at least one future month.
+func requiredMonthly(remaining money.Money, months int) money.Money {
+	if remaining == 0 {
+		return 0
+	}
+	return 1 + (remaining-1)/money.Money(months)
 }
 
 // calendarMonthsUntil counts calendar months from now's month to date's:
@@ -599,19 +608,6 @@ func (s *Service) buildQuestContext(ctx context.Context, userID string) (questCo
 	}
 	cash := cashAccountIDs(pb.Accounts)
 
-	// A tax treatment only describes invested money. Terms left on an account
-	// since reclassified as something else are ignored rather than deleted, so
-	// switching the role back restores them.
-	invested := make(map[string]bool)
-	for _, a := range pb.Accounts {
-		if a.HasRole(domain.RoleInvestment) {
-			invested[a.ID] = true
-		}
-	}
-	retirement = slices.DeleteFunc(retirement, func(t domain.RetirementAccountTerms) bool {
-		return !invested[t.AccountID]
-	})
-
 	return questContext{
 		Now:         now,
 		TaxYear:     now.Year(),
@@ -622,7 +618,7 @@ func (s *Service) buildQuestContext(ctx context.Context, userID string) (questCo
 		Cash:        cash,
 		Months:      completeMonths(pb.Months, now),
 		Terms:       terms,
-		Retirement:  retirement,
+		Retirement:  investedTerms(pb.Accounts, retirement),
 		Grants:      grants,
 		Planned:     planned,
 		Goals:       goals,
@@ -632,6 +628,19 @@ func (s *Service) buildQuestContext(ctx context.Context, userID string) (questCo
 		State:       state,
 		Marks:       marks,
 	}, nil
+}
+
+// Ignore stale terms after a role change. Switching back restores them.
+func investedTerms(accounts []domain.PlanningAccount, terms []domain.RetirementAccountTerms) []domain.RetirementAccountTerms {
+	invested := make(map[string]bool)
+	for _, a := range accounts {
+		if a.HasRole(domain.RoleInvestment) {
+			invested[a.ID] = true
+		}
+	}
+	return slices.DeleteFunc(terms, func(t domain.RetirementAccountTerms) bool {
+		return !invested[t.AccountID]
+	})
 }
 
 // evaluateCatalog runs every rule and applies the cross-cutting passes.

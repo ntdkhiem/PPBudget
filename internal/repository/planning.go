@@ -41,7 +41,7 @@ func (r *Repository) GetPlanningBaseline(ctx context.Context, userID string, mon
 		baseline.Months = append(baseline.Months, *byMonth[key])
 	}
 
-	if err := r.planningAccounts(ctx, userID, baseline); err != nil {
+	if err := planningAccounts(ctx, r.pool, userID, baseline); err != nil {
 		return nil, fmt.Errorf("planning accounts: %w", err)
 	}
 
@@ -78,6 +78,7 @@ func monthlyCashflow(ctx context.Context, db rowQuerier, userID string, months i
 				-- paid a few days early lands in the month it pays for.
 				date_trunc('month', t.effective_date)::date AS month_start,
 				t.category_id,
+				t.subscription_id,
 				(t.amount
 				 - COALESCE((SELECT SUM(l.amount) FROM transaction_links l WHERE l.source_transaction_id = t.id), 0)
 				 + COALESCE((SELECT SUM(l.amount) FROM transaction_links l WHERE l.target_transaction_id = t.id), 0)
@@ -94,6 +95,7 @@ func monthlyCashflow(ctx context.Context, db rowQuerier, userID string, months i
 			SELECT
 				e.month_start,
 				e.eff_amount,
+				e.subscription_id,
 				(
 					SELECT b.bucket
 					FROM budgets b
@@ -113,7 +115,8 @@ func monthlyCashflow(ctx context.Context, db rowQuerier, userID string, months i
 			COALESCE(SUM(-x.eff_amount) FILTER (WHERE x.eff_amount < 0 AND x.bucket = 'needs'), 0)::bigint AS needs,
 			COALESCE(SUM(-x.eff_amount) FILTER (WHERE x.eff_amount < 0 AND x.bucket = 'wants'), 0)::bigint AS wants,
 			COALESCE(SUM(-x.eff_amount) FILTER (WHERE x.eff_amount < 0 AND x.bucket = 'savings'), 0)::bigint AS savings,
-			COALESCE(SUM(-x.eff_amount) FILTER (WHERE x.eff_amount < 0 AND x.bucket IS NULL), 0)::bigint AS unbucketed
+			COALESCE(SUM(-x.eff_amount) FILTER (WHERE x.eff_amount < 0 AND x.bucket IS NULL), 0)::bigint AS unbucketed,
+			COALESCE(SUM(-x.eff_amount) FILTER (WHERE x.eff_amount < 0 AND x.subscription_id IS NOT NULL), 0)::bigint AS subscriptions
 		FROM months m
 		LEFT JOIN bucketed x ON x.month_start = m.month_start
 		GROUP BY m.month_start
@@ -132,7 +135,7 @@ func monthlyCashflow(ctx context.Context, db rowQuerier, userID string, months i
 	for rows.Next() {
 		var m domain.PlanningMonth
 		var income, outflow, needs, wants, savings, unbucketed int64
-		if err := rows.Scan(&m.Month, &income, &outflow, &needs, &wants, &savings, &unbucketed); err != nil {
+		if err := rows.Scan(&m.Month, &income, &outflow, &needs, &wants, &savings, &unbucketed, &m.SubscriptionOutflow); err != nil {
 			return nil, nil, err
 		}
 		m.Income = money.Money(income)
@@ -201,7 +204,7 @@ func (r *Repository) planningNetWorth(ctx context.Context, userID string, months
 
 // planningAccounts loads current per-account balances plus the asset and
 // liability rollups the emergency-fund math needs.
-func (r *Repository) planningAccounts(ctx context.Context, userID string, baseline *domain.PlanningBaseline) error {
+func planningAccounts(ctx context.Context, db rowQuerier, userID string, baseline *domain.PlanningBaseline) error {
 	query := `
 		SELECT a.id, a.name, a.type, a.role,
 		       COALESCE(account_balance_at(a.id, 'infinity'::date), 0)::bigint AS balance
@@ -210,7 +213,7 @@ func (r *Repository) planningAccounts(ctx context.Context, userID string, baseli
 		ORDER BY a.type ASC, a.name ASC
 	`
 
-	rows, err := r.pool.Query(ctx, query, userID)
+	rows, err := db.Query(ctx, query, userID)
 	if err != nil {
 		return err
 	}

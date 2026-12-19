@@ -73,6 +73,16 @@ describe("computeInputs", () => {
 });
 
 describe("project", () => {
+  it("matches the assistant's current plan fixture in today's dollars", () => {
+    const p = profile({ accounts: [
+      { account_id: "work", kind: "401k", monthly_contribution_cents: 50_000 },
+      { account_id: "personal", kind: "roth_ira", monthly_contribution_cents: 50_000 },
+    ] });
+    const result = project(p, computeInputs(p, summary));
+    expect(result.projectedCents).toBe(74_386_597);
+    expect(result.requiredMonthlyCents).toBe(145_275);
+  });
+
   it("adds contributions straight on at a zero real return", () => {
     const p = profile({ current_age: 55, expected_return_apr: 0.03, inflation_apr: 0.03 });
     const inputs = {

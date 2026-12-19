@@ -3,6 +3,7 @@ package handler
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -31,6 +32,30 @@ func assistantResponse(w http.ResponseWriter, data any, err error) {
 		writeError(w, 429, "Insufficient monthly budget for this request. Check usage in Settings.")
 	case errors.Is(err, repository.ErrReport):
 		writeError(w, 400, "Choose a supported report and a valid month through this month.")
+	case errors.Is(err, service.ErrRetirementProfile):
+		writeError(w, 400, "Add your birth date and gross annual income in Wealth → Profile to preview retirement.")
+	case errors.Is(err, service.ErrRetirementSpend):
+		writeError(w, 400, "Set annual retirement spending or monthly essentials in Wealth → Profile.")
+	case errors.Is(err, service.ErrRetirementOptions):
+		writeError(w, 400, "Check the retirement assumptions. Choose age 30–100, at least your current age. Extra savings require a future age.")
+	case errors.Is(err, service.ErrRetirementRange):
+		writeError(w, 400, "These retirement assumptions are outside the projection range. Check the return, inflation and balances.")
+	case errors.Is(err, repository.ErrRetirementLimits):
+		writeError(w, 503, "The current year's workplace contribution limits are unavailable. Update the server's tax limits.")
+	case errors.Is(err, service.ErrSavingsOptions):
+		writeError(w, 400, "Choose a cut limit from 1% to 100% and either a positive monthly amount or a single goal.")
+	case errors.Is(err, service.ErrSavingsHistory):
+		writeError(w, 400, "The savings plan needs activity in at least one of the last six completed months.")
+	case errors.Is(err, repository.ErrSavingsGoal):
+		writeError(w, 400, "Choose an existing goal due in a future month or enter a monthly amount in Edit plan.")
+	case errors.Is(err, service.ErrForecastOptions):
+		writeError(w, 400, "Choose 3, 6 or 12 months and up to two scenarios. Check the amounts and purchase month.")
+	case errors.Is(err, service.ErrForecastHistory):
+		writeError(w, 400, "The forecast needs activity in at least one of the last six completed months.")
+	case errors.Is(err, service.ErrForecastCash):
+		writeError(w, 400, "Enter starting cash in Edit forecast or classify a checking or savings account in Accounts.")
+	case errors.Is(err, service.ErrForecastNegative):
+		writeError(w, 400, "A change would take income or regular spending below zero. Reduce the adjustment in Edit forecast.")
 	case errors.Is(err, service.ErrReportChanged):
 		writeError(w, 409, "This report has changed. Refresh the preview and review the new figures before sending.")
 	case errors.Is(err, ai.ErrQuota):
@@ -127,9 +152,40 @@ func (h *Handler) Conversation(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) AssistantReport(w http.ResponseWriter, r *http.Request) {
 	user, _ := middleware.GetUserID(r.Context())
+	w.Header().Set("Cache-Control", "private, no-store")
+	// Keep scenario amounts out of URLs, access logs and browser history.
+	if r.Method == http.MethodPost {
+		var attachment service.ReportAttachment
+		var options any
+		invalid := service.ErrForecastOptions
+		switch r.URL.Query().Get("tool") {
+		case "retirement":
+			attachment.Tool = "retirement"
+			options = &attachment.Retirement
+			invalid = service.ErrRetirementOptions
+		case "", "forecast":
+			attachment.Tool = "forecast"
+			options = &attachment.Forecast
+		case "optimize":
+			attachment.Tool = "optimize"
+			options = &attachment.Savings
+			invalid = service.ErrSavingsOptions
+		default:
+			assistantResponse(w, nil, repository.ErrReport)
+			return
+		}
+		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+		decoder.DisallowUnknownFields()
+		if decoder.Decode(options) != nil || decoder.Decode(&struct{}{}) != io.EOF {
+			assistantResponse(w, nil, invalid)
+			return
+		}
+		report, err := h.svc.PreviewAttachment(r.Context(), user, attachment)
+		assistantResponse(w, report, err)
+		return
+	}
 	query := r.URL.Query()
 	report, err := h.svc.PreviewReport(r.Context(), user, query.Get("tool"), query.Get("month"))
-	w.Header().Set("Cache-Control", "private, no-store")
 	assistantResponse(w, report, err)
 }
 

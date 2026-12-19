@@ -118,6 +118,7 @@ const effectiveTransactionsCTE = `
 		SELECT
 			t.id,
 			t.category_id,
+			t.subscription_id,
 			-- The month it counts toward, not the day it posted: rent paid
 			-- early belongs to the month it pays for.
 			t.effective_date AS date,

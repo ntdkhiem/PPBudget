@@ -118,10 +118,13 @@ func (s *Service) Chat(ctx context.Context, user, id, question string, selection
 }
 
 type ReportAttachment struct {
-	Tool         string `json:"tool"`
-	Month        string `json:"month"`
-	Digest       string `json:"digest"`
-	CloudConsent bool   `json:"cloud_consent"`
+	Retirement   *RetirementOptions `json:"retirement,omitempty"`
+	Savings      *SavingsOptions    `json:"savings,omitempty"`
+	Forecast     *ForecastOptions   `json:"forecast,omitempty"`
+	Tool         string             `json:"tool"`
+	Month        string             `json:"month"`
+	Digest       string             `json:"digest"`
+	CloudConsent bool               `json:"cloud_consent"`
 }
 
 type ReportPreview struct {
@@ -132,10 +135,53 @@ type ReportPreview struct {
 var ErrReportChanged = errors.New("report changed since preview")
 
 func (s *Service) PreviewReport(ctx context.Context, user, tool, month string) (ReportPreview, error) {
+	return s.PreviewAttachment(ctx, user, ReportAttachment{Tool: tool, Month: month})
+}
+
+func (s *Service) PreviewAttachment(ctx context.Context, user string, attachment ReportAttachment) (ReportPreview, error) {
 	if s.cfg.AIMonthlyLimitCents <= 0 {
 		return ReportPreview{}, apperrors.ErrForbidden
 	}
-	report, err := s.repo.AssistantReport(ctx, user, tool, month)
+	var report repository.AssistantReport
+	var err error
+	if attachment.Tool != "optimize" && attachment.Savings != nil {
+		return ReportPreview{}, ErrSavingsOptions
+	}
+	if attachment.Tool != "forecast" && attachment.Forecast != nil {
+		return ReportPreview{}, ErrForecastOptions
+	}
+	if attachment.Tool != "retirement" && attachment.Retirement != nil {
+		return ReportPreview{}, ErrRetirementOptions
+	}
+	switch attachment.Tool {
+	case "retirement":
+		if attachment.Month != "" || attachment.Retirement == nil || !attachment.Retirement.valid() {
+			return ReportPreview{}, ErrRetirementOptions
+		}
+		today := time.Now().UTC().Truncate(24 * time.Hour)
+		in, readErr := s.repo.RetirementInputs(ctx, user, today, BaselineMonths)
+		if readErr != nil {
+			return ReportPreview{}, readErr
+		}
+		report, err = retirementReport(in, *attachment.Retirement, today)
+	case "optimize":
+		if attachment.Month != "" || attachment.Savings == nil {
+			return ReportPreview{}, ErrSavingsOptions
+		}
+		report, err = s.savingsReport(ctx, user, *attachment.Savings)
+	case "forecast":
+		if attachment.Month != "" || attachment.Forecast == nil || !attachment.Forecast.valid() {
+			return ReportPreview{}, ErrForecastOptions
+		}
+		today := time.Now().UTC().Truncate(24 * time.Hour)
+		in, readErr := s.repo.ForecastInputs(ctx, user, today, BaselineMonths)
+		if readErr != nil {
+			return ReportPreview{}, readErr
+		}
+		report, err = forecastReport(in, *attachment.Forecast, today)
+	default:
+		report, err = s.repo.AssistantReport(ctx, user, attachment.Tool, attachment.Month)
+	}
 	if err != nil {
 		return ReportPreview{}, err
 	}
@@ -163,7 +209,7 @@ func (s *Service) ChatWithReport(ctx context.Context, user, id, question string,
 		}
 		// Recompute from the authenticated user's data. Do not trust client-supplied
 		// totals or share changes the user hasn't had a chance to preview.
-		preview, err := s.PreviewReport(ctx, user, attachment.Tool, attachment.Month)
+		preview, err := s.PreviewAttachment(ctx, user, *attachment)
 		if err != nil {
 			return "", "", err
 		}

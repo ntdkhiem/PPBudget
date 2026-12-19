@@ -345,7 +345,11 @@ func accountTermValue(t domain.AccountTerms, key string) (any, bool) {
 // ------------------------------------------------- retirement account terms
 
 func (r *Repository) ListRetirementAccountTerms(ctx context.Context, userID string) ([]domain.RetirementAccountTerms, error) {
-	rows, err := r.pool.Query(ctx, `
+	return retirementAccountTerms(ctx, r.pool, userID)
+}
+
+func retirementAccountTerms(ctx context.Context, db rowQuerier, userID string) ([]domain.RetirementAccountTerms, error) {
+	rows, err := db.Query(ctx, `
 		SELECT account_id, kind, monthly_contribution
 		FROM retirement_account_terms WHERE user_id = $1 ORDER BY kind`, userID)
 	if err != nil {
@@ -791,13 +795,17 @@ func (r *Repository) DeleteEquityGrant(ctx context.Context, userID, id string) e
 // against zero and quietly tell the user they have nothing left to contribute.
 // A missing year is an operator problem and should surface as one.
 func (r *Repository) GetTaxLimits(ctx context.Context, taxYear int) (domain.TaxLimits, error) {
+	return taxLimits(ctx, r.pool, taxYear)
+}
+
+func taxLimits(ctx context.Context, db rowQuerier, taxYear int) (domain.TaxLimits, error) {
 	limits := domain.TaxLimits{
 		TaxYear: taxYear,
 		Amounts: make(map[string]money.Money),
 		Rates:   make(map[string]float64),
 	}
 
-	rows, err := r.pool.Query(ctx,
+	rows, err := db.Query(ctx,
 		`SELECT key, amount, rate FROM tax_limits WHERE tax_year = $1`, taxYear)
 	if err != nil {
 		return limits, fmt.Errorf("failed to get tax limits: %w", err)
