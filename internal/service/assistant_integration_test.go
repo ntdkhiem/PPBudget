@@ -269,6 +269,76 @@ func TestAssistantReportPrivacy(t *testing.T) {
 	}
 }
 
+func TestAssistantMultiReportPrivacy(t *testing.T) {
+	ctx := context.Background()
+	pool := sfSetupTestDB(t)
+	user := sfCreateTestUser(t, pool)
+	if _, err := pool.Exec(ctx, "UPDATE users SET is_admin=true WHERE id=$1", user); err != nil {
+		t.Fatal(err)
+	}
+	svc := New(repository.New(pool), slog.Default(), &config.Config{AIMonthlyLimitCents: 500})
+	p := &testAssistant{}
+	svc.assistants["openai"] = p
+	sel := ai.Selection{Provider: "openai", Model: "test"}
+	if err := svc.SetAssistant(ctx, user, true, sel, true); err != nil {
+		t.Fatal(err)
+	}
+	reports := []ReportAttachment{
+		{Tool: "budget", Month: "2024-03"}, {Tool: "spending", Month: "2024-03"},
+		{Tool: "budget", Month: "2024-02"}, {Tool: "goals"},
+	}
+	var sources []string
+	for i, report := range reports {
+		preview, err := svc.PreviewAttachment(ctx, user, report)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reports[i].Digest = preview.Digest
+		reports[i].CloudConsent = true
+		sources = append(sources, preview.Source)
+	}
+	check := func(set []ReportAttachment, want error) {
+		t.Helper()
+		if _, _, err := svc.ChatWithReports(ctx, user, "", "compare", sel, set); !errors.Is(err, want) || p.input != nil {
+			t.Fatalf("expected %v before provider contact, got %v", want, err)
+		}
+	}
+	check(append(reports, ReportAttachment{Tool: "subscriptions", Month: "2024-03"}), ErrReportSet)
+	check([]ReportAttachment{reports[0], reports[0]}, ErrReportSet)
+	reports[3].CloudConsent = false
+	check(reports, ai.ErrConsent)
+	reports[3].CloudConsent = true
+	if _, err := pool.Exec(ctx, "INSERT INTO wealth_goals(user_id,name,target_amount,priority) VALUES($1,'Trip',10000,1)", user); err != nil {
+		t.Fatal(err)
+	}
+	check(reports, ErrReportChanged)
+	var count int
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM ai_usage WHERE user_id=$1", user).Scan(&count); err != nil || count != 0 {
+		t.Fatal("invalid batch reserved usage", count, err)
+	}
+	updated, err := svc.PreviewAttachment(ctx, user, reports[3])
+	if err != nil {
+		t.Fatal(err)
+	}
+	reports[3].Digest = updated.Digest
+	id, _, err := svc.ChatWithReports(ctx, user, "", "compare", sel, reports)
+	if err != nil || len(p.input) != 1 || !strings.Contains(p.input[0].Content, "Trip") {
+		t.Fatal("missing reports", err)
+	}
+	for _, source := range sources {
+		if !strings.Contains(p.input[0].Content, source) {
+			t.Fatal("missing source", source)
+		}
+	}
+	history, err := svc.ConversationMessages(ctx, user, id)
+	if err != nil || len(history) != 2 || history[0].Content != "compare" || history[1].Source != strings.Join(sources, " • ") {
+		t.Fatal("unexpected stored messages", history, err)
+	}
+	if _, _, err := svc.Chat(ctx, user, id, "continue", sel); err != nil || len(p.input) != 3 || p.input[0].Content != "compare" {
+		t.Fatal("reports replayed", err)
+	}
+}
+
 // Opt in with an installed model to exercise cold starts without touching
 // the regular application database or sending anything to a cloud provider.
 func TestAssistantLiveOllama(t *testing.T) {

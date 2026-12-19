@@ -118,8 +118,8 @@ function ProviderForm({ data }: { data: AssistantSettings }) {
         </div>
       </div>
       <div className="space-y-1 text-slate-600 dark:text-slate-300">
-        <p>Each message and up to five earlier exchanges go to {local ? "your local Ollama server" : name}. You can attach a read-only report to one message. Reports can include amounts, age, retirement and forecast assumptions, and category, budget, subscription or goal names. The assistant cannot change your records.</p>
-        <p>PPBudget saves conversations, including figures quoted in replies, until you delete them. The report itself is not saved in chat. Chats stay with their original provider.</p>
+        <p>Each message and up to five earlier exchanges go to {local ? "your local Ollama server" : name}. Auto reports selects up to four read-only reports in your browser. You can edit or remove them before sending. Reports can include amounts, age, retirement and forecast assumptions, and category, budget, subscription or goal names. The assistant cannot change your records.</p>
+        <p>PPBudget saves conversations, including figures quoted in replies, until you delete them. Report tables are excluded from chat history. Chats stay with their original provider.</p>
         {!local && <a className="underline" target="_blank" rel="noreferrer"
           href={provider === "groq" ? "https://console.groq.com/docs/your-data" : "https://developers.openai.com/api/docs/guides/your-data/"}>
           Review {name}’s data policy

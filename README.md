@@ -212,7 +212,13 @@ The API connects to Ollama directly. Loopback addresses and Docker Desktop's `ho
 
 #### Read-only reports
 
-Choose a starter question or use **Attach report** in the assistant. Typing a question can suggest a report. Select it to load a preview from PPBudget. Choose the month, check the table, and send your question. A cloud provider requires a separate confirmation for each attachment. You can remove a report before sending, or refresh it if the underlying figures have changed.
+**Auto reports** is on by default for each new question. The browser matches the draft against supported report types, dates and amounts. It requests up to four read-only previews from PPBudget using the selected months and scenario inputs. Preparing previews makes no model calls. The draft stays in the browser until you send.
+
+For example, “Can I afford a $5,000 vacation in June?” prepares a cash forecast with a one-time cost, the current budget and current subscription payments. The forecast already includes scheduled bills and dated planned expenses. The payment report provides historical context. Select each report to review it and, for cloud providers, approve each one separately. Ollama runs locally. Sending makes one request with the complete selection.
+
+- **Change the selection** with **Add report**, the month controls, or the scenario editors. Removing, adding or editing a report switches to manual selection for this question. Re-enable **Auto reports** to rebuild from the draft. Clear the selection or turn off automatic selection to chat without reports.
+- **Check the interpretation** before sending. The planner recognizes common English wording, named months, ISO dates, relative months and dollar amounts. Historical reports use the latest occurrence of a named month. A purchase uses the next occurrence, assuming the first day when only a month is given. Forecast periods follow rolling monthly checkpoints. Without a date, purchases default to the first period. Multiple amounts or unsupported dates can require manual editing.
+- **Review each preview** after changing the question or selection. Refresh all reports if a figure has changed. One missing approval, failed preview or stale report blocks the entire set. The assistant cannot fetch more records on its own during a reply.
 
 | Report | What the assistant receives |
 | --- | --- |
@@ -228,13 +234,13 @@ Choose a starter question or use **Attach report** in the assistant. Typing a qu
 
 Reports include up to 20 named detail rows. Spending and budget totals cover all rows. Category, subscription, budget and goal names may be included. Report queries run in a read-only PostgreSQL transaction scoped to the signed-in administrator. They never trigger budget or subscription rollover. The model has no database connection, SQL access, write tools, or access to account names, raw transaction descriptions, notes or identifiers through these reports.
 
-The API builds the report again when you send and compares it with the preview. If it changed, refresh and review it before sending. Each attachment is used once. The answer keeps its source label and may quote figures. Attach a fresh report for follow-ups that need the full table.
+The API rebuilds each report when you send and compares it with its preview. Each attachment is used once. The answer keeps all source labels and may quote figures. Attach fresh reports for follow-ups that need the full tables.
 
 #### Cash forecasts and what-if comparisons
 
 Choose **Attach report → Cash forecast & what-if** and open **Edit forecast**. Choose 3, 6 or 12 months (default 6). The baseline starts with checking and savings balances as of today. Enter a different starting amount to override them for this preview or if no accounts have those roles.
 
-Use **Add scenario** to compare up to two independent options against the baseline. Enter monthly changes in dollars, starting in month 1, and optionally a one-time cost and its month. For example, enter `-100` under spending for Option A and a `600` purchase in month 2 for Option B. Over six months, A ends $600 above the baseline and B ends $600 below it. Enter changes in the editor even when you mention them in a question.
+Use **Add scenario** to compare up to two independent options against the baseline. Enter monthly changes in dollars, starting in month 1, and optionally a one-time cost and its month. For example, enter `-100` under spending for Option A and a `600` purchase in month 2 for Option B. Over six months, A ends $600 above the baseline and B ends $600 below it. Review automatically filled changes in **Edit forecast**.
 
 PPBudget calculates the preview before any model call. It averages active months from the last six completed UTC months, excludes transfers, adjusts for linked repayments and uses the financial plan's income override when set. At least one active month is required. Fewer than three trigger a warning. Scheduled weekly, monthly and yearly bills replace historical payments linked to subscriptions. Unlinked payments can cause double counting. Planned expenses are added once on their target dates.
 
@@ -242,7 +248,7 @@ The table shows baseline income and outflows alongside the cash balance for each
 
 #### Budget optimization and savings plans
 
-Choose **Attach report → Budget & savings plan**. The initial preview compares average spending with current monthly Wants budgets and proposes cuts to bring overspending back to budget. **Edit plan** lets you set a monthly spending reduction instead, or select a saved goal due in a future month. Enter amounts in the editor even if your question mentions them.
+Choose **Attach report → Budget & savings plan**. The initial preview compares average spending with current monthly Wants budgets and proposes cuts to bring overspending back to budget. **Edit plan** lets you set a monthly spending reduction instead, or select a saved goal due in a future month. Check any amount filled from the question.
 
 PPBudget uses active months from the last six completed UTC months. Category spending includes refunds and linked repayments. Net cash flow uses historical income less outflows excluding transfers. The preview warns when fewer than three months have activity. It shows how the proposed cuts would change monthly net cash flow. A deficit absorbs savings first.
 
@@ -262,7 +268,7 @@ The preview shows projected investments, the percentage of the target funded and
 
 #### Privacy and usage
 
-Chat sends the question, any selected report, and up to five earlier exchanges from that conversation (16,000 bytes of history) along with the assistant instructions. PPBudget stores completed questions, replies and source labels in PostgreSQL. Report tables are excluded from stored messages and conversation titles. Each conversation stays with its original provider. After switching, start a new chat or switch back to continue an older conversation. Deletion removes the messages and retains usage totals.
+Chat sends the question, up to four selected reports, and up to five earlier exchanges from that conversation (16,000 bytes of history) along with the assistant instructions. PPBudget stores completed questions, replies and source labels in PostgreSQL. Report tables are excluded from stored messages and conversation titles. Each conversation stays with its original provider. After switching, start a new chat or switch back to continue an older conversation. Deletion removes the messages and retains usage totals.
 
 Settings shows requests, input and output tokens, and estimated costs by provider for each UTC month. `AI_MONTHLY_LIMIT_CENTS` defaults to 500 US cents per administrator across cloud providers. Ollama costs zero toward the limit. Setting the limit to zero disables all chat requests. PPBudget reserves an estimate before sending and reconciles it with reported usage. A timeout with unknown usage keeps the reservation. Groq counts at standard paid rates even on free accounts, so estimated costs may differ from actual charges. See [Groq model pricing](https://console.groq.com/docs/models) and [OpenAI model pricing](https://developers.openai.com/api/docs/models/gpt-5.4-mini/) when updating rates in `internal/ai/`.
 

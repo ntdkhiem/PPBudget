@@ -57,7 +57,9 @@ func assistantResponse(w http.ResponseWriter, data any, err error) {
 	case errors.Is(err, service.ErrForecastNegative):
 		writeError(w, 400, "A change would take income or regular spending below zero. Reduce the adjustment in Edit forecast.")
 	case errors.Is(err, service.ErrReportChanged):
-		writeError(w, 409, "This report has changed. Refresh the preview and review the new figures before sending.")
+		writeError(w, 409, "A report changed. Refresh the previews and review the new figures before sending.")
+	case errors.Is(err, service.ErrReportSet):
+		writeError(w, 400, "Choose up to four distinct reports or report months.")
 	case errors.Is(err, ai.ErrQuota):
 		writeError(w, 429, "API credits or quota are exhausted. Check billing and usage limits with the selected provider.")
 	case errors.Is(err, ai.ErrRateLimit):
@@ -193,15 +195,22 @@ func (h *Handler) Chat(w http.ResponseWriter, r *http.Request) {
 	user, _ := middleware.GetUserID(r.Context())
 	var body struct {
 		ai.Selection
-		ConversationID string                    `json:"conversation_id"`
-		Message        string                    `json:"message"`
-		Report         *service.ReportAttachment `json:"report"`
+		ConversationID string                     `json:"conversation_id"`
+		Message        string                     `json:"message"`
+		Report         *service.ReportAttachment  `json:"report"`
+		Reports        []service.ReportAttachment `json:"reports"`
 	}
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 50000)).Decode(&body) != nil ||
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 50000))
+	if decoder.Decode(&body) != nil || decoder.Decode(&struct{}{}) != io.EOF ||
+		(body.Report != nil && body.Reports != nil) ||
 		(body.ConversationID != "" && uuid.Validate(body.ConversationID) != nil) {
 		writeError(w, 400, "Invalid chat request.")
 		return
 	}
-	id, reply, err := h.svc.ChatWithReport(r.Context(), user, body.ConversationID, body.Message, body.Selection, body.Report)
+	// Keep clients using the original single-report request working.
+	if body.Report != nil {
+		body.Reports = []service.ReportAttachment{*body.Report}
+	}
+	id, reply, err := h.svc.ChatWithReports(r.Context(), user, body.ConversationID, body.Message, body.Selection, body.Reports)
 	assistantResponse(w, map[string]string{"conversation_id": id, "reply": reply}, err)
 }

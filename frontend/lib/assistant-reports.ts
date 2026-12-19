@@ -119,10 +119,10 @@ export interface ReportPreview {
   }[];
 }
 
-// Suggestions never attach data by themselves.
+// The primary intent determines which editor gets the parsed assumptions.
 export function suggestReport(question: string): ReportTool | undefined {
   if (/\b(retire|retiring|retirement|financial independence|financially independent|nest egg|401\(?k\)?|roth ira|employer match|withdrawal rate)\b/i.test(question)) return "retirement";
-  if (/\b(forecasts?|projected|projections?|what[ -]if|can I afford|shortfalls?|next (?:3|6|12|three|six|twelve) months|next year)\b/i.test(question)) return "forecast";
+  if (/\b(forecasts?|projected|projections?|what[ -]if|can I afford|shortfalls?|next (?:3|6|12|three|six|twelve) months|next year|planned expenses?|upcoming bills?|cash ?flow next month)\b/i.test(question)) return "forecast";
   if (/\b(optimi[sz](?:e|ing|ation)|rebalanc(?:e|ing)|cut back|(?:cut|reduce) (?:my )?(?:costs|expenses|spending)|save more|savings plan|free up|fund (?:my |a )?(?:savings )?goals?)\b|\bsave\s+(?:an extra\s+)?\$?\d/i.test(question)) return "optimize";
   if (/\b(subscriptions?|recurring bills?)\b/i.test(question)) return "subscriptions";
   if (/\b(net worth|assets?|liabilities|debts?)\b/i.test(question)) return "net_worth";

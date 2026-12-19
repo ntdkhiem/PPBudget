@@ -1,67 +1,105 @@
 import { useState } from "react";
 import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
+import { useQueries } from "@tanstack/react-query";
 import { Paperclip, RefreshCw, X } from "lucide-react";
-import { format } from "date-fns";
+import { useDebounce } from "use-debounce";
+import { shiftedMonth } from "@/lib/budget-month";
+import { initialReport, maxReports, planReports, type ReportPlan, type ReportRequest } from "@/lib/assistant-planner";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { providerNames, type Provider } from "@/hooks/useAssistant";
 import { apiFetch, getStoredToken } from "@/lib/api";
-import {
-  defaultForecast, defaultSavings, reportNames, suggestReport, suggestedMonth,
-  type ForecastOptions, type ReportPreview, type ReportTool, type RetirementOptions, type SavingsOptions,
-} from "@/lib/assistant-reports";
+import { reportNames, type ReportPreview, type ReportTool } from "@/lib/assistant-reports";
 import { cn, formatDate } from "@/lib/utils";
 import { ForecastEditor } from "./forecast-editor";
 import { SavingsEditor } from "./savings-editor";
 import { RetirementComparison, RetirementEditor } from "./retirement-editor";
 
-export function useReportAttachment(provider?: Provider) {
-  const current = format(new Date(), "yyyy-MM");
-  const [tool, setTool] = useState<ReportTool>();
-  const [month, setMonth] = useState(current);
-  const [consent, setConsent] = useState("");
-  const [options, setOptions] = useState(() => defaultForecast());
-  const [plan, setPlan] = useState(defaultSavings);
-  const [comparison, setComparison] = useState<RetirementOptions>({});
-  const forecast = tool === "forecast" ? options : undefined;
-  const savings = tool === "optimize" ? plan : undefined;
-  const retirement = tool === "retirement" ? comparison : undefined;
+// The planner is local. Only the structured request for each preview goes to PPBudget.
+function previewQuery(request: ReportRequest, enabled: boolean) {
+  const { tool, month, forecast, savings, retirement } = request;
   const parameters = forecast ?? savings ?? retirement;
-  const dated = tool !== "goals" && !parameters;
-  const period = dated ? month : "";
-  const preview = useQuery({
-    queryKey: ["assistant", "report", tool, period, parameters],
-    queryFn: () => parameters
-      ? apiFetch<ReportPreview>(`/assistant/report?tool=${tool}`, { method: "POST", body: JSON.stringify(parameters) }, getStoredToken())
-      : apiFetch<ReportPreview>(`/assistant/report?tool=${tool}&month=${encodeURIComponent(period)}`, {}, getStoredToken()),
-    enabled: !!tool && (!dated || !!period),
+  return {
+    queryFn: ({ signal }: { signal: AbortSignal }) => parameters
+      ? apiFetch<ReportPreview>(`/assistant/report?tool=${tool}`, { signal, method: "POST", body: JSON.stringify(parameters) }, getStoredToken())
+      : apiFetch<ReportPreview>(`/assistant/report?tool=${tool}&month=${encodeURIComponent(month)}`, { signal }, getStoredToken()),
+    enabled: enabled && (!!parameters || tool === "goals" || !!month),
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
     gcTime: 0,
     retry: false,
+  };
+}
+
+export function useReportAttachment(draft: string, provider?: Provider) {
+  const today = new Date().toISOString().slice(0, 10);
+  const current = today.slice(0, 7);
+  const [manual, setManual] = useState<ReportRequest[]>();
+  const [focus, setFocus] = useState(0);
+  const [approvals, setApprovals] = useState<string[]>([]);
+  const automatic = manual === undefined;
+  const plan: ReportPlan = manual === undefined ? planReports(draft, today) : { reports: manual };
+  const requests = plan.reports;
+  // Invalidate old selections synchronously. Only debounce the actual reads.
+  const signature = JSON.stringify(requests);
+  const [settled] = useDebounce(signature, 400);
+  const waiting = automatic && signature !== settled && requests.length > 0;
+  const duplicates = requests.map((r, i) => requests.some((other, j) =>
+    j < i && other.tool === r.tool && other.month === r.month));
+  const previews = useQueries({
+    queries: requests.map((request, i) => ({
+      ...previewQuery(request, !!provider && !waiting && !duplicates[i]),
+      queryKey: ["assistant", "report", request, duplicates[i] ? i : null],
+    })),
   });
-  const report = preview.isSuccess ? preview.data : undefined;
-  const key = `${provider}:${report?.digest}`;
   const cloud = provider !== "ollama";
-  const approved = consent === key;
-  function select(next?: ReportTool, question = "") {
-    setConsent("");
-    setMonth(suggestedMonth(question, current));
-    setOptions(defaultForecast(question));
-    setPlan(defaultSavings);
-    setComparison({});
-    setTool(next);
+  const items = requests.map((request, i) => {
+    const preview = previews[i];
+    const report = !duplicates[i] && preview.isSuccess && !preview.isFetching && !waiting ? preview.data : undefined;
+    const key = provider + "/" + report?.digest;
+    return { request, preview, report, key, duplicate: duplicates[i], approved: !!report && approvals.includes(key) };
+  });
+  const index = focus < items.length ? focus : 0;
+  const active = items[index];
+  const ready = items.every(item => item.report && (!cloud || item.approved));
+
+  function change(next?: ReportRequest[], position = 0) {
+    setManual(next);
+    setFocus(position);
+    setApprovals([]);
+  }
+  function update(fields: Partial<ReportRequest>) {
+    change(requests.map((r, i) => i === index ? { ...r, ...fields } : r), index);
+  }
+  function add(tool: ReportTool) {
+    if (items.length >= maxReports) return;
+    const next = initialReport(tool, current);
+    while (next.month && requests.some(r => r.tool === tool && r.month === next.month)) {
+      next.month = shiftedMonth(next.month, -1);
+    }
+    change([...requests, next], items.length);
   }
   return {
-    tool, month, current, select, preview, report, cloud, approved, provider, forecast, savings, retirement, dated,
-    changeRetirement: (value: RetirementOptions) => { setConsent(""); setComparison(value); },
-    changeSavings: (value: SavingsOptions) => { setConsent(""); setPlan(value); },
-    changeForecast: (value: ForecastOptions) => { setConsent(""); setOptions(value); },
-    changeMonth: (value: string) => { setConsent(""); setMonth(value); },
-    approve: (value: boolean) => setConsent(value ? key : ""),
-    ready: !tool || (preview.isSuccess && !preview.isFetching && (!cloud || approved)),
-    payload: tool && report ? { tool, month: period, forecast, savings, retirement, digest: report.digest, cloud_consent: cloud && approved } : undefined,
+    items, active, index, current, cloud, provider, ready, automatic, waiting,
+    notice: plan.notice,
+    source: items.map(item => item.report?.source).join(" • "),
+    payload: ready ? items.map(({ request, report, approved }) => ({
+      ...request, digest: report!.digest, cloud_consent: cloud && approved,
+    })) : [],
+    focus: setFocus, update, add,
+    reset: () => change(),
+    clear: () => change([]),
+    remove: () => change(requests.filter((_, i) => i !== index), Math.max(0, index - 1)),
+    editDraft: () => {
+      setApprovals([]);
+      if (automatic) setFocus(0);
+    },
+    approve: (checked: boolean) => setApprovals(previous =>
+      checked ? [...previous, active.key] : previous.filter(key => key !== active.key)),
+    refresh: () => {
+      setApprovals([]);
+      items.forEach(item => { if (item.preview.isEnabled) void item.preview.refetch(); });
+    },
   };
 }
 
@@ -134,59 +172,86 @@ export function ReportTable({ report }: { report: ReportPreview }) {
   );
 }
 
-export function ReportPicker({ attachment, draft, disabled }: {
-  attachment: ReturnType<typeof useReportAttachment>; draft: string; disabled: boolean;
+export function ReportPicker({ attachment, disabled }: {
+  attachment: ReturnType<typeof useReportAttachment>; disabled: boolean;
 }) {
-  const { tool, month, current, select, preview, report, provider, cloud } = attachment;
-  const suggested = suggestReport(draft);
+  const { items, active, index, current, cloud, provider, automatic, update, waiting } = attachment;
+  const request = active?.request;
+  const selected = items.length;
+  const missing = items.findIndex(item => !item.report || (cloud && !item.approved));
   return (
     <div className="space-y-2 text-xs">
       <div className="flex flex-wrap items-center gap-2">
-        <Select disabled={disabled} value={tool ?? ""} onValueChange={value => select(value as ReportTool, draft)}>
-          <SelectTrigger aria-label="Attach a financial report" size="sm" className="max-w-full text-xs">
-            <Paperclip className="size-3.5" /><SelectValue placeholder="Attach report" />
+        <Select disabled={disabled || selected >= maxReports} value="" onValueChange={value => attachment.add(value as ReportTool)}>
+          <SelectTrigger aria-label="Add financial report" size="sm" className="max-w-full text-xs">
+            <Paperclip className="size-3.5" /><SelectValue placeholder={selected ? "Add report" : "Attach report"} />
           </SelectTrigger>
           <SelectContent>
-            {Object.entries(reportNames).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
+            {Object.entries(reportNames).map(([value, label]) => (
+              <SelectItem key={value} value={value} disabled={items.some(({ request: r }) => r.tool === value && !r.month)}>{label}</SelectItem>
+            ))}
           </SelectContent>
         </Select>
-        {!tool && suggested && (
-          <Button variant="ghost" size="sm" className="h-8 text-xs text-indigo-600 dark:text-indigo-300"
-            disabled={disabled} onClick={() => select(suggested, draft)}>Use {reportNames[suggested]}</Button>
-        )}
-        {attachment.forecast && <ForecastEditor options={attachment.forecast} onApply={attachment.changeForecast} disabled={disabled} />}
-        {attachment.savings && <SavingsEditor options={attachment.savings} onApply={attachment.changeSavings} disabled={disabled} />}
-        {attachment.retirement && <RetirementEditor options={attachment.retirement} onApply={attachment.changeRetirement} disabled={disabled} />}
-        {tool && attachment.dated && (
-          <label className="flex items-center gap-2">
-            {tool === "net_worth" || tool === "cashflow" ? "Through" : "Month"}
-            <input type="month" aria-label="Report month" className="h-8 max-w-40 rounded-lg border px-2 dark:scheme-dark"
-              min="1900-01" max={current} value={month} disabled={disabled}
-              onChange={event => attachment.changeMonth(event.target.value)} />
-          </label>
-        )}
-        {tool && <>
-          <Button variant="ghost" size="icon-sm" aria-label="Refresh report preview"
-            disabled={disabled || preview.isFetching} onClick={() => { attachment.approve(false); preview.refetch(); }}>
-            <RefreshCw className={preview.isFetching ? "animate-spin" : ""} />
+        <label className="flex cursor-pointer items-center gap-1.5">
+          <input type="checkbox" checked={automatic} disabled={disabled}
+            onChange={event => event.target.checked ? attachment.reset() : attachment.clear()} />
+          Auto reports
+        </label>
+        {selected > 0 && <>
+          <Button variant="ghost" size="icon-sm" aria-label="Refresh all report previews" title="Refresh all reports"
+            disabled={disabled || waiting || items.some(item => item.preview.isFetching)} onClick={attachment.refresh}>
+            <RefreshCw className={items.some(item => item.preview.isFetching) ? "animate-spin" : ""} />
           </Button>
-          <Button variant="ghost" size="icon-sm" aria-label="Remove report" disabled={disabled} onClick={() => select()}><X /></Button>
+          {selected > 1 && <Button variant="ghost" size="sm" className="h-7 text-xs" disabled={disabled} onClick={attachment.clear}>Clear all</Button>}
         </>}
       </div>
-      {attachment.savings && !attachment.savings.goal_id && !attachment.savings.target_cents &&
+      {selected > 1 && (
+        <div className="flex gap-1 overflow-x-auto pb-1" role="group" aria-label="Report previews">
+          {items.map(({ request: r, approved, preview }, i) => (
+            <Button key={i} size="sm" className="h-7 max-w-full text-xs" disabled={disabled}
+              variant={index === i ? "default" : "outline"} aria-pressed={index === i} onClick={() => attachment.focus(i)}>
+              {preview.isError ? "⚠ " : approved ? "✓ " : ""}{reportNames[r.tool]}{r.month && " · " + r.month}
+            </Button>
+          ))}
+        </div>
+      )}
+      {request && (
+        <div className="flex flex-wrap items-center gap-2">
+          <strong>{selected > 1 && (index + 1) + " of " + selected + " · "}{reportNames[request.tool]}</strong>
+          {request.forecast && <ForecastEditor options={request.forecast} onApply={forecast => update({ forecast })} disabled={disabled} />}
+          {request.savings && <SavingsEditor options={request.savings} onApply={savings => update({ savings })} disabled={disabled} />}
+          {request.retirement && <RetirementEditor options={request.retirement} onApply={retirement => update({ retirement })} disabled={disabled} />}
+          {!request.forecast && !request.savings && !request.retirement && request.tool !== "goals" && (
+            <label className="flex items-center gap-2">
+              {request.tool === "net_worth" || request.tool === "cashflow" ? "Through" : "Month"}
+              <input type="month" aria-label="Report month" className="h-8 max-w-40 rounded-lg border px-2 dark:scheme-dark"
+                min="1900-01" max={current} value={request.month} disabled={disabled}
+                onChange={event => update({ month: event.target.value })} />
+            </label>
+          )}
+          <Button variant="ghost" size="sm" className="h-7 text-xs" disabled={disabled} onClick={attachment.remove}><X /> Remove</Button>
+        </div>
+      )}
+      {attachment.notice && <p role="status">{attachment.notice}</p>}
+      {request?.savings && !request.savings.goal_id && !request.savings.target_cents &&
         <p>Use Edit plan to set a dollar amount or choose a savings goal.</p>}
-      {tool && (preview.isError ? <p role="alert">{preview.error.message}{" "}
-        {attachment.retirement && <Link className="underline" href="/wealth/profile">Open Wealth profile</Link>}
-      </p> :
-        preview.isFetching ? <p role="status">Loading report…</p> : report && provider ? (
-            cloud ? (
-              <label className="flex cursor-pointer items-start gap-2">
-                <input type="checkbox" className="mt-0.5" checked={attachment.approved} disabled={disabled}
-                  onChange={event => attachment.approve(event.target.checked)} />
-                Share this report with {providerNames[provider]} for this message. Figures in the answer can appear in later chat history.
-              </label>
-            ) : <p>Only this message includes the report. Ollama processes it locally.</p>
+      {active && (active.duplicate ? <p role="alert">This month is already attached. Choose another month or remove this report.</p> :
+        waiting || active.preview.isFetching ? <p role="status">Preparing reports…</p> :
+        active.preview.isError ? <p role="alert">{active.preview.error.message}{" "}
+          {request.retirement && <Link className="underline" href="/wealth/profile">Open Wealth profile</Link>}
+        </p> : active.report && provider ? (
+          cloud ? (
+            <label className="flex cursor-pointer items-start gap-2">
+              <input type="checkbox" className="mt-0.5" checked={active.approved} disabled={disabled}
+                onChange={event => attachment.approve(event.target.checked)} />
+              Share {active.report.source} with {providerNames[provider]} for this message. Replies may retain figures.
+            </label>
+          ) : <p>Ollama processes {selected === 1 ? "this report" : "all selected reports"} locally for this message.</p>
         ) : <p>Choose a month to preview the report.</p>)}
+      {selected > 1 && missing >= 0 && missing !== index && (
+        <button type="button" className="cursor-pointer font-medium text-indigo-600 underline dark:text-indigo-300"
+          disabled={disabled} onClick={() => attachment.focus(missing)}>Review {reportNames[items[missing].request.tool]} next</button>
+      )}
     </div>
   );
 }

@@ -11,6 +11,18 @@ import (
 	"ntdkhiem/ppbudget-go/internal/service"
 )
 
+func TestRejectMixedChatReports(t *testing.T) {
+	h := New(nil, slog.Default(), &config.Config{})
+	for _, body := range []string{`{"report":{},"reports":[{}]}`, `{"reports":{}}`, `{"message":"hello"}{}`} {
+		req := newBalanceRequest(http.MethodPost, "/api/v1/assistant/chat", strings.NewReader(body), nil)
+		rec := httptest.NewRecorder()
+		h.Chat(rec, req)
+		if rec.Code != 400 {
+			t.Fatalf("accepted malformed request %s", body)
+		}
+	}
+}
+
 func TestAssistantReportOptions(t *testing.T) {
 	cfg := &config.Config{AIMonthlyLimitCents: 500}
 	h := New(service.New(nil, slog.Default(), cfg), slog.Default(), cfg)
